@@ -113,7 +113,7 @@ HL.http = function (url, opt) {
     var t = setTimeout(function () { if (!done) { done = true; delete HL._net.cb[id]; reject({ code: 'timeout' }); } }, opt.timeout || 25000);
     HL._net.cb[id] = function (status, text) {
       if (done) return; done = true; clearTimeout(t);
-      if (!status) return reject({ code: 'net' });
+      if (!status) return HL.httpXhr(url, opt).then(resolve, reject);
       if (status >= 200 && status < 300) {
         if (opt.json === false) return resolve(text);
         try { resolve(JSON.parse(text)); } catch (e) { reject({ code: 'parse', status: status, text: text }); }
@@ -121,6 +121,9 @@ HL.http = function (url, opt) {
     };
     nat.postMessage({ id: id, url: url, method: opt.method || 'GET', body: opt.body || '', headers: opt.headers || {}, timeout: (opt.timeout || 25000) / 1000 });
   });
+  return HL.httpXhr(url, opt);
+};
+HL.httpXhr = function (url, opt) {
   return new Promise(function (resolve, reject) {
     var x = new XMLHttpRequest();
     x.open(opt.method || 'GET', url, true);
@@ -371,6 +374,8 @@ HL.lazy = function (box, items, tpl, step) {
   }
   box.innerHTML = ''; more();
   box._more = function (i) { if (i > n - Math.ceil(step / 2) && n < items.length) more(); };
+  /* finger scrolling on phones: load the next part when close to the end */
+  box.onscroll = function () { if (n < items.length && box.scrollTop + box.clientHeight > box.scrollHeight - box.clientHeight) more(); };
   return box;
 };
 

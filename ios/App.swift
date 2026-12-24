@@ -46,7 +46,7 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
 
     // network requests from the page go through the app (no browser limits on IPTV servers)
     func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {

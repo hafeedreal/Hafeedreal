@@ -426,6 +426,63 @@ html.touch .tctl { display: flex; gap: 3rem; justify-content: center; margin-top
 .tbtn.play { background: var(--gold); color: #1a1205; min-width: 18rem; font-size: 3.4rem; }
 html.touch .o-keys { display: none; }
 
+/* ===== phones & tablets: finger scrolling ===== */
+html.touch .scroller { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+html.touch .hscroller { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+html.touch .scroller::-webkit-scrollbar, html.touch .hscroller::-webkit-scrollbar { display: none; }
+html.touch .link-side { display: none; }
+
+/* ===== phones held upright (portrait) ===== */
+@media (orientation: portrait) {
+  html.touch { font-size: calc(100vw / 100); }
+  html.touch .top { padding: 4rem 3.4rem 2.4rem; }
+  html.touch .brand img { width: 7rem; height: 7rem; }
+  html.touch .tright .chip:not(.acc) { display: none; }
+  html.touch .body, html.touch .page { padding: 0 3rem 3rem; }
+  html.touch .home { padding: 1rem 3rem 14rem; }
+  html.touch .hero-tiles { grid-template-columns: 1fr; gap: 2.4rem; }
+  html.touch .tile.big { min-height: 22rem; flex-direction: row; align-items: center; justify-content: space-between; }
+  html.touch .tile.big .ti { margin: 0; font-size: 9rem; order: 2; }
+  html.touch .small-tiles { grid-template-columns: repeat(3, 1fr); gap: 2rem; }
+  html.touch .small-tiles .tile { min-height: 17rem; }
+  html.touch .small-tiles .tile .tn { font-size: 3rem; }
+  html.touch .hfoot { flex-wrap: wrap; text-align: center; font-size: 2.6rem; }
+  /* lists: categories become a strip on top, the list fills the screen */
+  html.touch .grid2, html.touch .live3 { display: flex; flex-direction: column; gap: 2rem; }
+  html.touch .grid2 > .cats, html.touch .live3 > .cats { flex-direction: row; flex: none; max-height: none; overflow-x: auto; overflow-y: hidden; margin: 0 -3rem; padding: 1rem 3rem; gap: 1.4rem; }
+  html.touch .cats .cat { flex: none; padding: 1.6rem 2.6rem; font-size: 2.8rem; }
+  html.touch .cats .cat .cn { overflow: visible; }
+  html.touch .gcol, html.touch .chs { flex: 1; min-height: 0; }
+  html.touch .live3 > .prev { display: none; }
+  html.touch .pgrid { grid-template-columns: repeat(3, 1fr); gap: 3rem 2.4rem; }
+  html.touch .pgrid.wide { grid-template-columns: repeat(3, 1fr); }
+  html.touch .poster .pname { font-size: 2.6rem; }
+  html.touch .ch { padding: 1.4rem 1.6rem; font-size: 3rem; }
+  html.touch .ch .clogo { width: 11rem; height: 7.4rem; }
+  html.touch .ctitle { font-size: 3.6rem; }
+  /* details pages */
+  html.touch .details { flex-direction: column; align-items: stretch; gap: 3rem; padding: 2rem 4rem 14rem; overflow-y: auto; }
+  html.touch .dposter { width: 44rem; margin: 0 auto; }
+  html.touch .dposter.sm { width: 30rem; }
+  html.touch .dinfo { max-width: none; }
+  /* forms */
+  html.touch .act, html.touch .form-wrap { flex-direction: column; padding: 2rem 3rem 14rem; overflow-y: auto; justify-content: flex-start; }
+  html.touch .act-card, html.touch .form { width: 100%; padding: 4rem 3.6rem; }
+  html.touch .act-side { width: 100%; }
+  html.touch .form .two { grid-template-columns: 1fr; }
+  html.touch .in { font-size: 3.4rem; }
+  html.touch label { font-size: 2.8rem; }
+  /* player: video on top, controls below */
+  html.touch .osd { padding: 10rem 3rem 6rem; }
+  html.touch .o-row { flex-wrap: wrap; }
+  html.touch .o-poster, html.touch .o-logo { display: none; }
+  html.touch .o-title { font-size: 4.4rem; }
+  html.touch .o-time { font-size: 3rem; }
+  html.touch .tbtn { min-width: 17rem; height: 10rem; font-size: 3.6rem; }
+  html.touch.canback #tback { width: 10rem; height: 10rem; bottom: 4rem; left: 4rem; }
+  html.touch #tback svg { width: 5.4rem; height: 5.4rem; }
+}
+
 /* ---- fallbacks for TVs without flex gap ---- */
 html.nogap #splash > * + * { margin-top: 1.2rem }
 html.nogap .brand > * + * { -webkit-margin-start: 1.6rem; margin-inline-start: 1.6rem }
@@ -472,6 +529,7 @@ html.nogap .o-keys > * { margin-bottom: 2.4rem; -webkit-margin-end: 2.4rem; marg
 html.nogap .link-side .ttl > * + * { -webkit-margin-start: 1rem; margin-inline-start: 1rem }
 html.nogap .lstat > * + * { -webkit-margin-start: 1rem; margin-inline-start: 1rem }
 html.nogap html.touch .tctl > * + * { -webkit-margin-start: 3rem; margin-inline-start: 3rem }
+html.nogap html.touch .grid2 > * + *, html.nogap html.touch .live3 > * + * { margin-top: 2rem }
 
 @supports not (aspect-ratio: 1) {
   .poster.wide .pimg { height: 0; padding-bottom: 56.25%; }
