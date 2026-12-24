@@ -77,6 +77,11 @@ class PlayerVC: UIViewController {
         showOverlay()
     }
 
+    // every call into the VLC engine runs here, never on the screen's thread (VLC also waits for the screen while it draws)
+    private let vq = DispatchQueue(label: "hl.vlc")
+    private var reading = false
+    private var playing = false
+    private var seekedStart = false
     private var usingRelay = false
     private var retried = false
     private let started = Date()
@@ -87,8 +92,8 @@ class PlayerVC: UIViewController {
         m.addOption(":network-caching=4000")
         m.addOption(":http-reconnect")
         if ms > 0 { m.addOption(":start-time=\(Double(ms) / 1000.0)") }
-        mp.media = m
-        mp.play()
+        let p = mp
+        vq.async { p.media = m; p.play() }
     }
 
     private func button(_ title: String, size: CGFloat, action: Selector) -> UIButton {
@@ -177,12 +182,29 @@ class PlayerVC: UIViewController {
     }
 
     private func tick() {
-        let st = mp.state
-        let t = Int(mp.time.intValue)
+        if reading || closed { return }
+        reading = true
+        let p = mp
+        vq.async {
+            let st = p.state
+            let t = Int(p.time.intValue)
+            let len = Int(p.media?.length.intValue ?? 0)
+            let pl = p.isPlaying
+            DispatchQueue.main.async { self.reading = false; self.update(st, t, len, pl) }
+        }
+    }
+
+    private func update(_ st: VLCMediaPlayerState, _ t: Int, _ len: Int, _ pl: Bool) {
+        if closed { return }
+        playing = pl
         if t > 0 { lastMs = t }
-        if let len = mp.media?.length.intValue, len > 0 { lenMs = Int(len) }
-        let busy = st == .opening || st == .buffering && !mp.isPlaying
-        if mp.isPlaying || st == .paused { spinner.stopAnimating() } else if busy { spinner.startAnimating() }
+        if len > 0 { lenMs = len }
+        // keep watching from where you stopped (if the engine ignored the start time)
+        if pl && !seekedStart {
+            seekedStart = true
+            if startMs > 5000 && t < startMs - 5000 { seek(to: startMs) }
+        }
+        if pl || st == .paused { spinner.stopAnimating() } else if st == .opening || st == .buffering { spinner.startAnimating() }
         if st == .error {
             spinner.stopAnimating()
             msgLbl.text = "الفيلم ما اشتغلش — ممكن السيرفر واقف، جرّب مرة تانية"
@@ -194,7 +216,7 @@ class PlayerVC: UIViewController {
             retried = true; usingRelay = false
             Relay.shared.stopAll()
             let p = mp, src = source, from = startMs
-            DispatchQueue.global(qos: .userInitiated).async {
+            vq.async {
                 p.stop()
                 DispatchQueue.main.async { if !self.closed { self.open(URL(string: src), from: from) } }
             }
@@ -205,7 +227,7 @@ class PlayerVC: UIViewController {
             msgLbl.text = "السيرفر وقف يبعت في الفيلم — اضغط ✕ وعاود افتحه"
             msgLbl.isHidden = false
         }
-        playBtn.setTitle(mp.isPlaying ? "❚❚" : "▶", for: .normal)
+        playBtn.setTitle(pl ? "❚❚" : "▶", for: .normal)
         if !dragging {
             curLbl.text = fmt(lastMs)
             durLbl.text = fmt(lenMs)
@@ -230,7 +252,9 @@ class PlayerVC: UIViewController {
     }
 
     @objc private func togglePlay() {
-        if mp.isPlaying { mp.pause(); userPaused = true } else { mp.play(); userPaused = false }
+        let p = mp
+        if playing { userPaused = true; playing = false; vq.async { p.pause() } } else { userPaused = false; playing = true; vq.async { p.play() } }
+        playBtn.setTitle(playing ? "❚❚" : "▶", for: .normal)
         showOverlay()
     }
     @objc private func back10() { seek(to: lastMs - 10000) }
@@ -239,7 +263,8 @@ class PlayerVC: UIViewController {
     private func seek(to ms: Int) {
         var v = max(0, ms)
         if lenMs > 0 { v = min(v, lenMs - 1000) }
-        mp.time = VLCTime(int: Int32(v))
+        let p = mp, tv = VLCTime(int: Int32(v))
+        vq.async { p.time = tv }
         lastMs = v
         showOverlay()
     }
@@ -255,23 +280,33 @@ class PlayerVC: UIViewController {
     }
 
     @objc private func showTracks() {
+        let p = mp
+        vq.async {
+            let an = (p.audioTrackNames as? [String]) ?? [], ai = (p.audioTrackIndexes as? [NSNumber]) ?? []
+            let sn = (p.videoSubTitlesNames as? [String]) ?? [], si = (p.videoSubTitlesIndexes as? [NSNumber]) ?? []
+            let ca = p.currentAudioTrackIndex, cs = p.currentVideoSubTitleIndex
+            DispatchQueue.main.async { self.presentTracks(an, ai, sn, si, ca, cs) }
+        }
+        showOverlay()
+    }
+
+    private func presentTracks(_ an: [String], _ ai: [NSNumber], _ sn: [String], _ si: [NSNumber], _ ca: Int32, _ cs: Int32) {
+        if closed { return }
+        let p = mp
         let a = UIAlertController(title: "الصوت والترجمة", message: nil, preferredStyle: .actionSheet)
-        let an = (mp.audioTrackNames as? [String]) ?? [], ai = (mp.audioTrackIndexes as? [NSNumber]) ?? []
         for (i, n) in an.enumerated() where i < ai.count {
             let idx = ai[i].int32Value
             if idx < 0 { continue }
-            a.addAction(UIAlertAction(title: "🔊 " + n + (idx == mp.currentAudioTrackIndex ? " ✓" : ""), style: .default) { _ in self.mp.currentAudioTrackIndex = idx })
+            a.addAction(UIAlertAction(title: "🔊 " + n + (idx == ca ? " ✓" : ""), style: .default) { _ in self.vq.async { p.currentAudioTrackIndex = idx } })
         }
-        let sn = (mp.videoSubTitlesNames as? [String]) ?? [], si = (mp.videoSubTitlesIndexes as? [NSNumber]) ?? []
         for (i, n) in sn.enumerated() where i < si.count {
             let idx = si[i].int32Value
             let name = idx < 0 ? "بلا ترجمة" : n
-            a.addAction(UIAlertAction(title: "💬 " + name + (idx == mp.currentVideoSubTitleIndex ? " ✓" : ""), style: .default) { _ in self.mp.currentVideoSubTitleIndex = idx })
+            a.addAction(UIAlertAction(title: "💬 " + name + (idx == cs ? " ✓" : ""), style: .default) { _ in self.vq.async { p.currentVideoSubTitleIndex = idx } })
         }
         a.addAction(UIAlertAction(title: "رجوع", style: .cancel, handler: nil))
         if let pop = a.popoverPresentationController { pop.sourceView = view; pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 60, width: 1, height: 1) }
         present(a, animated: true)
-        showOverlay()
     }
 
     @objc private func closeTapped() {
@@ -281,7 +316,7 @@ class PlayerVC: UIViewController {
         let pos = lastMs, dur = lenMs
         let p = mp
         Relay.shared.stopAll()
-        DispatchQueue.global(qos: .userInitiated).async { p.stop() }
+        vq.async { p.stop() }
         dismiss(animated: true) { self.onClose?(pos, dur) }
     }
 }
