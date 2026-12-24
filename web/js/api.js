@@ -1,0 +1,256 @@
+/* Hafeed Lwila IPTV — accounts and IPTV data (Xtream Codes API + M3U playlists) */
+HL.accounts = {
+  list: function () { return HL.store.get('accounts', []); },
+  save: function (list) { HL.store.set('accounts', list); },
+  current: function () {
+    var id = HL.store.get('accId', null), list = HL.accounts.list();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return list[0] || null;
+  },
+  use: function (acc) { HL.store.set('accId', acc.id); HL.db.reset(); },
+  upsert: function (acc) {
+    var list = HL.accounts.list(), found = false;
+    for (var i = 0; i < list.length; i++) if (list[i].id === acc.id) { list[i] = acc; found = true; }
+    if (!found) list.push(acc);
+    HL.accounts.save(list);
+  },
+  remove: function (id) {
+    HL.accounts.save(HL.accounts.list().filter(function (a) { return a.id !== id; }));
+    HL.store.del('fav_' + id); HL.store.del('recent_' + id);
+    if (HL.store.get('accId') === id) HL.store.del('accId');
+  },
+  fixServer: function (s) {
+    s = String(s || '').trim();
+    if (!s) return s;
+    if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+    s = s.replace(/\/(player_api\.php|get\.php|panel_api\.php).*$/i, '').replace(/\/+$/, '');
+    return s;
+  },
+  /* a pasted get.php link becomes an Xtream account automatically */
+  fromLink: function (link) {
+    var m = String(link || '').match(/^(https?:\/\/[^\/?#]+)(?:\/[^?#]*)?\/get\.php\?(.*)$/i);
+    if (!m) return null;
+    var q = {}; m[2].split('&').forEach(function (p) { var kv = p.split('='); q[decodeURIComponent(kv[0] || '')] = decodeURIComponent((kv[1] || '').replace(/\+/g, ' ')); });
+    if (!q.username || !q.password) return null;
+    return { type: 'xtream', server: m[1], user: q.username, pass: q.password };
+  }
+};
+
+HL.api = {
+  acc: function () { return HL.accounts.current(); },
+  base: function (a) { return HL.accounts.fixServer((a || HL.api.acc()).server); },
+  q: function (a, action, extra) {
+    var u = HL.api.base(a) + '/player_api.php?username=' + encodeURIComponent(a.user) + '&password=' + encodeURIComponent(a.pass);
+    if (action) u += '&action=' + action;
+    if (extra) for (var k in extra) u += '&' + k + '=' + encodeURIComponent(extra[k]);
+    return u;
+  },
+  call: function (action, extra, a) {
+    a = a || HL.api.acc();
+    return HL.http(HL.api.q(a, action, extra), { timeout: action ? 45000 : 20000 });
+  },
+  check: function (a) {
+    if (a.type === 'm3u') {
+      return HL.http(a.url, { json: false, timeout: 45000 }).then(function (txt) {
+        var p = HL.m3u.parse(txt);
+        if (!p.length) throw { code: 'empty', msg: 'الرابط ما فيهش قنوات' };
+        return { count: p.length };
+      });
+    }
+    return HL.call0(a);
+  },
+  info: function (a) { return HL.call0(a || HL.api.acc()); },
+  path: function (kind, id, ext) {
+    var a = HL.api.acc();
+    return HL.api.base(a) + '/' + kind + '/' + encodeURIComponent(a.user) + '/' + encodeURIComponent(a.pass) + '/' + id + (ext ? '.' + ext : '');
+  },
+  liveUrls: function (it) {
+    if (it.url) return [it.url];
+    var pref = HL.settings().liveFormat === 'ts' ? ['ts', 'm3u8'] : ['m3u8', 'ts'];
+    return pref.map(function (e) { return HL.api.path('live', it.id, e); });
+  },
+  vodUrls: function (it) { return it.url ? [it.url] : [HL.api.path('movie', it.id, it.ext || 'mp4')]; },
+  epUrls: function (ep) { return ep.url ? [ep.url] : [HL.api.path('series', ep.id, ep.ext || 'mp4')]; },
+  epg: function (it) {
+    if (it.url || HL.api.acc().type !== 'xtream') return Promise.resolve([]);
+    return HL.api.call('get_short_epg', { stream_id: it.id, limit: 4 }).then(function (r) {
+      var L = (r && r.epg_listings) || [];
+      return L.map(function (e) {
+        return {
+          title: HL.b64(e.title), desc: HL.b64(e.description),
+          start: e.start_timestamp ? e.start_timestamp * 1000 : Date.parse((e.start || '').replace(' ', 'T')),
+          end: e.stop_timestamp ? e.stop_timestamp * 1000 : Date.parse((e.end || e.stop || '').replace(' ', 'T'))
+        };
+      }).filter(function (e) { return e.end > Date.now(); });
+    }).catch(function () { return []; });
+  },
+  vodInfo: function (it) {
+    if (it.url) return Promise.resolve({ plot: '', cast: '', genre: '', year: '', duration: '', backdrop: it.logo });
+    return HL.api.call('get_vod_info', { vod_id: it.id }).then(function (r) {
+      var i = (r && r.info) || {}, md = (r && r.movie_data) || {};
+      if (md.container_extension) it.ext = md.container_extension;
+      var bd = i.backdrop_path; if (bd && bd.length) bd = bd[0]; else bd = i.movie_image || it.logo;
+      return {
+        plot: i.plot || i.description || '', cast: i.cast || i.actors || '', director: i.director || '', genre: i.genre || '',
+        year: (i.releasedate || i.release_date || '').slice(0, 4), duration: i.duration || '', rating: i.rating || it.rating || '',
+        backdrop: typeof bd === 'string' ? bd : it.logo, poster: i.movie_image || it.logo
+      };
+    });
+  },
+  seriesInfo: function (it) {
+    if (it.episodes) return Promise.resolve(HL.m3u.seriesInfo(it));
+    return HL.api.call('get_series_info', { series_id: it.id }).then(function (r) {
+      var i = (r && r.info) || {}, eps = (r && r.episodes) || {}, seasons = {};
+      var keys = Object.keys(eps).sort(function (a, b) { return (+a) - (+b); });
+      keys.forEach(function (s) {
+        seasons[s] = (eps[s] || []).map(function (e) {
+          var ei = e.info || {};
+          return {
+            id: e.id, num: +e.episode_num || 0, season: +s, title: e.title || ('الحلقة ' + e.episode_num), ext: e.container_extension || 'mp4',
+            img: ei.movie_image || ei.cover_big || '', plot: ei.plot || '', dur: ei.duration || '', secs: +ei.duration_secs || 0
+          };
+        }).sort(function (a, b) { return a.num - b.num; });
+      });
+      var bd = i.backdrop_path; if (bd && bd.length) bd = bd[0]; else bd = i.cover || it.logo;
+      return {
+        name: i.name || it.name, plot: i.plot || '', cast: i.cast || '', genre: i.genre || '', rating: i.rating || it.rating || '',
+        year: (i.releaseDate || i.release_date || '').slice(0, 4), backdrop: typeof bd === 'string' ? bd : it.logo, poster: i.cover || it.logo,
+        seasons: seasons, order: keys
+      };
+    });
+  }
+};
+
+HL.call0 = function (a) {
+  return HL.http(HL.api.q(a), { timeout: 20000 }).then(function (r) {
+    if (!r || !r.user_info || String(r.user_info.auth) === '0') throw { code: 'auth' };
+    return r;
+  });
+};
+
+/* ---------- M3U ---------- */
+HL.m3u = {
+  attr: function (line, name) {
+    var m = line.match(new RegExp(name + '="([^"]*)"', 'i'));
+    return m ? m[1].trim() : '';
+  },
+  parse: function (txt) {
+    var out = [], lines = String(txt || '').split(/\r?\n/), cur = null;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i].trim();
+      if (!l) continue;
+      if (l.indexOf('#EXTINF') === 0) {
+        var comma = l.lastIndexOf('",');
+        var name = comma >= 0 ? l.slice(comma + 2) : l.slice(l.indexOf(',') + 1);
+        cur = { name: (name || HL.m3u.attr(l, 'tvg-name')).trim(), logo: HL.m3u.attr(l, 'tvg-logo'), group: HL.m3u.attr(l, 'group-title') || 'عام', epg: HL.m3u.attr(l, 'tvg-id') };
+      } else if (l[0] !== '#') {
+        if (!cur) cur = { name: l.split('/').pop(), logo: '', group: 'عام', epg: '' };
+        cur.url = l; out.push(cur); cur = null;
+      }
+    }
+    return out;
+  },
+  kindOf: function (e) {
+    if (/\/series\//i.test(e.url)) return 'series';
+    if (/\/movie\//i.test(e.url) || /\.(mp4|mkv|avi|mov|m4v)(\?|$)/i.test(e.url)) return 'vod';
+    return 'live';
+  },
+  showName: function (n) { return String(n).replace(/\s*[\-|:]?\s*S\d{1,2}\s*E\d{1,3}.*$/i, '').replace(/\s*(الحلقة|حلقة|episode|ep)\s*\d+.*$/i, '').trim() || n; },
+  seriesInfo: function (it) {
+    var seasons = {};
+    it.episodes.forEach(function (e, i) {
+      var m = e.name.match(/S(\d{1,2})\s*E(\d{1,3})/i), s = m ? +m[1] : 1, n = m ? +m[2] : i + 1;
+      (seasons[s] = seasons[s] || []).push({ id: 'm' + i, num: n, season: s, title: e.name, url: e.url, img: e.logo, plot: '' });
+    });
+    var order = Object.keys(seasons).sort(function (a, b) { return a - b; });
+    order.forEach(function (s) { seasons[s].sort(function (a, b) { return a.num - b.num; }); });
+    return { name: it.name, plot: '', backdrop: it.logo, poster: it.logo, seasons: seasons, order: order, rating: '', year: '', genre: '' };
+  }
+};
+
+/* ---------- data cache for the current account ---------- */
+HL.db = {
+  data: {}, m3uRaw: null, pending: {},
+  reset: function () { HL.db.data = {}; HL.db.m3uRaw = null; HL.db.pending = {}; },
+  adult: function (name) { return HL.hasWord(name, HL_CONFIG.adultWords); },
+  build: function (kind, cats, items) {
+    var hide = HL.settings().hideAdult, hidden = {};
+    cats = cats.filter(function (c) { if (hide && HL.db.adult(c.name)) { hidden[c.id] = 1; return false; } return true; });
+    items = items.filter(function (it) { return !hidden[it.cat] && !(hide && HL.db.adult(it.name)); });
+    var byCat = {}, catName = {};
+    cats.forEach(function (c) { byCat[c.id] = []; catName[c.id] = c.name; });
+    items.forEach(function (it) {
+      if (!byCat[it.cat]) { byCat[it.cat] = []; }
+      byCat[it.cat].push(it); it.catName = catName[it.cat] || '';
+    });
+    cats = cats.filter(function (c) { return byCat[c.id] && byCat[c.id].length; });
+    cats.forEach(function (c) { c.count = byCat[c.id].length; });
+    var byId = {}; items.forEach(function (it) { byId[it.id] = it; });
+    return { kind: kind, cats: cats, items: items, byCat: byCat, byId: byId };
+  },
+  load: function (kind) {
+    if (HL.db.data[kind]) return Promise.resolve(HL.db.data[kind]);
+    if (HL.db.pending[kind]) return HL.db.pending[kind];
+    var a = HL.api.acc(), p;
+    if (a.type === 'm3u') p = HL.db.loadM3u(kind);
+    else {
+      var ca = { live: 'get_live_categories', vod: 'get_vod_categories', series: 'get_series_categories' }[kind];
+      var sa = { live: 'get_live_streams', vod: 'get_vod_streams', series: 'get_series' }[kind];
+      p = Promise.all([HL.api.call(ca), HL.api.call(sa)]).then(function (r) {
+        var cats = (Array.isArray(r[0]) ? r[0] : []).map(function (c) { return { id: String(c.category_id), name: String(c.category_name || '').trim() }; });
+        var raw = Array.isArray(r[1]) ? r[1] : [];
+        var items = raw.map(function (s, i) {
+          if (kind === 'live') return { k: 'live', id: s.stream_id, num: +s.num || i + 1, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), epg: s.epg_channel_id || '', archive: +s.tv_archive || 0 };
+          if (kind === 'vod') return { k: 'vod', id: s.stream_id, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), rating: s.rating || '', ext: s.container_extension || 'mp4', added: +s.added || 0 };
+          return { k: 'series', id: s.series_id, name: String(s.name || '').trim(), logo: s.cover || '', cat: String(s.category_id), rating: s.rating || '', plot: s.plot || '', year: (s.releaseDate || s.release_date || '').slice(0, 4), added: +s.last_modified || 0 };
+        });
+        return HL.db.build(kind, cats, items);
+      });
+    }
+    HL.db.pending[kind] = p.then(function (d) { HL.db.data[kind] = d; delete HL.db.pending[kind]; return d; }, function (e) { delete HL.db.pending[kind]; throw e; });
+    return HL.db.pending[kind];
+  },
+  loadM3u: function (kind) {
+    var a = HL.api.acc();
+    var raw = HL.db.m3uRaw ? Promise.resolve(HL.db.m3uRaw) : HL.http(a.url, { json: false, timeout: 60000 }).then(function (t) { HL.db.m3uRaw = HL.m3u.parse(t); return HL.db.m3uRaw; });
+    return raw.then(function (list) {
+      var cats = [], seen = {}, items = [], shows = {};
+      list.forEach(function (e, i) {
+        if (HL.m3u.kindOf(e) !== kind) return;
+        if (!seen[e.group]) { seen[e.group] = 1; cats.push({ id: e.group, name: e.group }); }
+        if (kind === 'series') {
+          var sn = HL.m3u.showName(e.name), key = e.group + '|' + sn;
+          if (!shows[key]) { shows[key] = { k: 'series', id: key, name: sn, logo: e.logo, cat: e.group, episodes: [] }; items.push(shows[key]); }
+          shows[key].episodes.push(e);
+        } else items.push({ k: kind, id: 'm' + i, num: items.length + 1, name: e.name, logo: e.logo, cat: e.group, url: e.url, epg: e.epg });
+      });
+      return HL.db.build(kind, cats, items);
+    });
+  }
+};
+
+/* ---------- favorites & continue watching (per account) ---------- */
+HL.fav = {
+  key: function () { var a = HL.api.acc(); return 'fav_' + (a ? a.id : 'x'); },
+  all: function () { return HL.store.get(HL.fav.key(), []); },
+  has: function (it) { var k = it.k + ':' + it.id; return HL.fav.all().some(function (f) { return f.key === k; }); },
+  toggle: function (it) {
+    var list = HL.fav.all(), k = it.k + ':' + it.id, i;
+    for (i = 0; i < list.length; i++) if (list[i].key === k) break;
+    if (i < list.length) { list.splice(i, 1); HL.store.set(HL.fav.key(), list); return false; }
+    list.unshift({ key: k, k: it.k, id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', num: it.num || 0, cat: it.cat || '', episodes: it.episodes ? 1 : 0 });
+    HL.store.set(HL.fav.key(), list.slice(0, 500));
+    return true;
+  }
+};
+HL.recent = {
+  key: function () { var a = HL.api.acc(); return 'recent_' + (a ? a.id : 'x'); },
+  all: function () { return HL.store.get(HL.recent.key(), []); },
+  get: function (key) { var l = HL.recent.all(); for (var i = 0; i < l.length; i++) if (l[i].key === key) return l[i]; return null; },
+  put: function (e) {
+    var list = HL.recent.all().filter(function (x) { return x.key !== e.key && !(e.seriesId && x.seriesId === e.seriesId); });
+    e.ts = Date.now(); list.unshift(e); HL.store.set(HL.recent.key(), list.slice(0, 60));
+  },
+  remove: function (key) { HL.store.set(HL.recent.key(), HL.recent.all().filter(function (x) { return x.key !== key; })); },
+  lastLive: function () { var l = HL.store.get('lastLive_' + (HL.api.acc() || {}).id, null); return l; }
+};
