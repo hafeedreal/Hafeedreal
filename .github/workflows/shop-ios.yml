@@ -1,0 +1,41 @@
+name: Shop system iPhone app (IPA)
+on:
+  push:
+    branches: [main]
+    paths: ['shopapp/**', '.github/workflows/shop-ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: shop-ios-build
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned IPA
+        run: |
+          set -e
+          APP=build/Payload/HazzazShop.app
+          mkdir -p "$APP"
+          if ! xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -O shopapp/App.swift -o "$APP/HazzazShop" > build.log 2>&1; then
+            grep -E "error" build.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -20 build.log; exit 1
+          fi
+          cp shopapp/Info.plist "$APP/Info.plist"
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          plutil -convert binary1 "$APP/Info.plist"
+          cp shopapp/icons/*.png "$APP/"
+          printf 'APPL????' > "$APP/PkgInfo"
+          cd build && zip -qry ../HazzazShop.ipa Payload && cd ..
+          ls -la HazzazShop.ipa
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$LATEST" != "$GITHUB_SHA" ]; then echo "newer commit exists"; exit 0; fi
+          gh release delete shop-ios-latest -y --cleanup-tag || true
+          gh release create shop-ios-latest HazzazShop.ipa --title "محل الهزاز — iPhone" --notes "Unsigned IPA of the shop system app." --latest=false

@@ -2,7 +2,7 @@ name: Build iPhone app (IPA)
 on:
   push:
     branches: [main]
-    paths-ignore: ['android/**', '.github/workflows/android.yml']
+    paths-ignore: ['android/**', '.github/workflows/android.yml', 'shopapp/**', '.github/workflows/shop-ios.yml']
   workflow_dispatch:
 permissions:
   contents: write
