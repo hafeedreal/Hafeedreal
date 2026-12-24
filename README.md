@@ -6,3 +6,4 @@ Every push to `main` builds an unsigned IPA on GitHub's Mac machines and publish
 https://github.com/hafeedreal/hafeedreal/releases/download/ios-latest/HafeedLwila.ipa
 
 Sign it with your own certificate before installing.
+
