@@ -17,16 +17,20 @@ jobs:
       - name: Get the VLC engine (MobileVLCKit)
         run: |
           set -e
-          curl -sL https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/f/9/0/MobileVLCKit/3.6.0/MobileVLCKit.podspec.json -o spec.json
-          URL=$(python3 -c "import json;print(json.load(open('spec.json'))['source']['http'])")
+          for V in 3.6.0 3.5.1 3.4.0; do
+            curl -sfL "https://cdn.cocoapods.org/Specs/b/f/7/MobileVLCKit/$V/MobileVLCKit.podspec.json" -o spec.json && break
+          done
+          URL=$(python3 -c "import json;print(json.load(open('spec.json'))['source']['http'])") || { echo "::error::spec: $(head -c 300 spec.json)"; exit 1; }
+          echo "::warning::VLC source $URL"
           echo "source: $URL"
           python3 -c "import json;d=json.load(open('spec.json'));print({k:d.get(k) for k in ('vendored_frameworks','frameworks','libraries','ios')})"
           curl -sL "$URL" -o vlc.tar.xz
           mkdir -p vlc && tar -xf vlc.tar.xz -C vlc
           XCF=$(find vlc -maxdepth 4 -name "MobileVLCKit.xcframework" | head -1)
-          echo "xcframework: $XCF"; ls "$XCF"
+          echo "::warning::xcframework [$XCF] $(ls "$XCF" | tr '\n' ' ') top: $(ls vlc | tr '\n' ' ')"
+          [ -n "$XCF" ] || exit 1
           SLICE=$(find "$XCF" -mindepth 1 -maxdepth 1 -type d -name "ios-arm64*" ! -name "*simulator*" | head -1)
-          echo "slice: $SLICE"
+          echo "::warning::slice [$SLICE] $(ls "$SLICE/MobileVLCKit.framework" | tr '\n' ' ') :: $(file "$SLICE/MobileVLCKit.framework/MobileVLCKit" | cut -c1-200)"
           FW="$SLICE/MobileVLCKit.framework"
           ls "$FW"; ls "$FW/Headers" | head -40
           file "$FW/MobileVLCKit"
@@ -41,14 +45,17 @@ jobs:
           set -e
           APP=build/Payload/HafeedLwila.app
           mkdir -p "$APP"
-          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -O \
+          if ! xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -O \
             -F "$SLICE" -framework MobileVLCKit \
             -Xlinker -ObjC -Xlinker -dead_strip \
             -lc++ -lbz2 -liconv -lz -lxml2 \
             -framework QuartzCore -framework CoreText -framework AVFoundation -framework Security -framework CFNetwork \
             -framework AudioToolbox -framework OpenGLES -framework CoreGraphics -framework VideoToolbox -framework CoreMedia \
             -framework CoreVideo -framework UIKit -framework Foundation -framework Network -framework MediaPlayer -framework CoreFoundation \
-            ios/App.swift ios/Player.swift ios/Relay.swift -o "$APP/HafeedLwila"
+            ios/App.swift ios/Player.swift ios/Relay.swift -o "$APP/HafeedLwila" > build.log 2>&1; then
+            grep -E "error|Undefined|undefined|ld:" build.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
+            tail -20 build.log; exit 1
+          fi
           if file "$SLICE/MobileVLCKit.framework/MobileVLCKit" | grep -q dynamically; then
             mkdir -p "$APP/Frameworks" && cp -R "$SLICE/MobileVLCKit.framework" "$APP/Frameworks/"
             install_name_tool -add_rpath @executable_path/Frameworks "$APP/HafeedLwila"
