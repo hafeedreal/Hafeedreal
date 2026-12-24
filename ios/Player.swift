@@ -23,6 +23,9 @@ class PlayerVC: UIViewController {
     private var closed = false
     private var lastMs = 0
     private var lenMs = 0
+    private var userPaused = false
+    private var lastMove = Date()
+    private var lastSeen = -1
     private let gold = UIColor(red: 0.95, green: 0.73, blue: 0.2, alpha: 1)
 
     override var prefersStatusBarHidden: Bool { true }
@@ -60,20 +63,32 @@ class PlayerVC: UIViewController {
             msgLbl.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.8)
         ])
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(closeTapped))
+        swipe.direction = .down
+        view.addGestureRecognizer(swipe)
 
         mp.drawable = video
-        let url = Relay.shared.url(for: source) ?? URL(string: source)
-        if let u = url {
-            let m = VLCMedia(url: u)
-            m.addOption(":network-caching=4000")
-            m.addOption(":http-reconnect")
-            if startMs > 0 { m.addOption(":start-time=\(Double(startMs) / 1000.0)") }
-            mp.media = m
-            mp.play()
-        }
+        let relayed = Relay.shared.url(for: source)
+        usingRelay = relayed != nil
+        open(relayed ?? URL(string: source), from: startMs)
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
         showOverlay()
+    }
+
+    private var usingRelay = false
+    private var retried = false
+    private let started = Date()
+
+    private func open(_ url: URL?, from ms: Int) {
+        guard let u = url else { return }
+        let m = VLCMedia(url: u)
+        m.addOption(":network-caching=4000")
+        m.addOption(":http-reconnect")
+        if ms > 0 { m.addOption(":start-time=\(Double(ms) / 1000.0)") }
+        mp.media = m
+        mp.play()
     }
 
     private func button(_ title: String, size: CGFloat, action: Selector) -> UIButton {
@@ -174,13 +189,29 @@ class PlayerVC: UIViewController {
             msgLbl.isHidden = false
         }
         if st == .ended { closeTapped(); return }
+        // nothing came through the relay: try the server address directly, once
+        if usingRelay && !retried && lastMs == 0 && Date().timeIntervalSince(started) > 12 {
+            retried = true; usingRelay = false
+            Relay.shared.stopAll()
+            let p = mp, src = source, from = startMs
+            DispatchQueue.global(qos: .userInitiated).async {
+                p.stop()
+                DispatchQueue.main.async { if !self.closed { self.open(URL(string: src), from: from) } }
+            }
+            return
+        }
+        if t != lastSeen { lastSeen = t; lastMove = Date(); if msgLbl.text?.hasPrefix("السيرفر") == true { msgLbl.isHidden = true } }
+        else if !userPaused && st != .error && Date().timeIntervalSince(lastMove) > 15 {
+            msgLbl.text = "السيرفر وقف يبعت في الفيلم — اضغط ✕ وعاود افتحه"
+            msgLbl.isHidden = false
+        }
         playBtn.setTitle(mp.isPlaying ? "❚❚" : "▶", for: .normal)
         if !dragging {
             curLbl.text = fmt(lastMs)
             durLbl.text = fmt(lenMs)
             slider.value = lenMs > 0 ? Float(lastMs) / Float(lenMs) : 0
         }
-        if !overlay.isHidden && !dragging && mp.isPlaying && Date() > hideAt {
+        if !overlay.isHidden && !dragging && !userPaused && Date() > hideAt {
             UIView.animate(withDuration: 0.25, animations: { self.overlay.alpha = 0 }) { _ in if self.overlay.alpha == 0 { self.overlay.isHidden = true } }
         }
     }
@@ -192,14 +223,14 @@ class PlayerVC: UIViewController {
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
-        if overlay.isHidden { showOverlay() } else {
-            let p = g.location(in: overlay)
-            if overlay.hitTest(p, with: nil) === overlay { overlay.isHidden = true }
-        }
+        if overlay.isHidden { showOverlay(); return }
+        let p = g.location(in: overlay)
+        if let hit = overlay.hitTest(p, with: nil), hit is UIControl { return }
+        overlay.isHidden = true
     }
 
     @objc private func togglePlay() {
-        if mp.isPlaying { mp.pause() } else { mp.play() }
+        if mp.isPlaying { mp.pause(); userPaused = true } else { mp.play(); userPaused = false }
         showOverlay()
     }
     @objc private func back10() { seek(to: lastMs - 10000) }
@@ -248,8 +279,9 @@ class PlayerVC: UIViewController {
         closed = true
         timer?.invalidate()
         let pos = lastMs, dur = lenMs
-        mp.stop()
+        let p = mp
         Relay.shared.stopAll()
+        DispatchQueue.global(qos: .userInitiated).async { p.stop() }
         dismiss(animated: true) { self.onClose?(pos, dur) }
     }
 }
