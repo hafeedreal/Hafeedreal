@@ -84,7 +84,8 @@ HL.screens.player = {
     if (this.badExt) { this.ui = this.urls.length - 1; this.fail(); return; }
     /* Android app: MKV/AVI and other files the web player can't open go to the built-in Android player */
     this.nativeTried = false;
-    if (HL.apk && this.mode !== 'live' && (HL.settings().vplayer === 'ext' || (ext && !/^(mp4|m4v|mov|m3u8|webm|ts)$/i.test(ext)))) { this.goNative(HL.settings().vplayer === 'ext'); return; }
+    /* Android app: movies and episodes play in the app's own full player (all file and sound types) */
+    if (HL.apk && this.mode !== 'live') { this.goNative(); return; }
     this.load();
     this.showOsd(5000);
   },
@@ -157,21 +158,19 @@ HL.screens.player = {
     if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
   },
-  goNative: function (ext) {
+  goNative: function () {
     var me = this, u = this.urls[this.urls.length - 1];
     this.nativeTried = true;
     this.kill();
     this.busy.style.display = 'none';
-    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + (ext ? 'اختار البرنامج اللي يشغّل الفيلم (VLC)' : 'الفيلم يفتح في مشغّل الجهاز…') + '</div>' +
-      '<div class="pm-s">' + (ext ? 'لو ما عندكش VLC نزّله من متجر Google Play في الشاشة' : 'الأسهم ◀ ▶ تقدّم وترجّع 10 ثواني، و OK توقف وتكمّل، و رجوع تطلع.<br>لو الفيلم بلا صوت، شغّله في VLC.') + '</div>' +
-      '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' مشغّل الجهاز</button>' +
-      '<button class="btn f" data-a="ext">' + HL.ico.movie + ' شغّله في VLC</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + HL.esc(this.item.name || this.item.title || '') + '</div>' +
+      '<div class="pm-s">◀ ▶ تقدّم وترجّع 10 ثواني • OK توقف وتكمّل • رجوع تطلع</div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' شغّل</button><button class="btn f" data-a="back">رجوع</button></div></div>';
     this.msg.style.display = '';
-    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(false); };
-    HL.$('[data-a=ext]', this.msg).onclick = function () { me.goNative(true); };
+    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(); };
     HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
     HL.nav.cur = null; HL.nav.first();
-    location.href = ext ? 'hl://ext?u=' + encodeURIComponent(u) : 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000);
+    location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000) + '&t=' + encodeURIComponent(this.item.name || this.item.title || '');
   },
   save: function (cur, dur) {
     var v = this.v, it = this.item; this.saved = Date.now();

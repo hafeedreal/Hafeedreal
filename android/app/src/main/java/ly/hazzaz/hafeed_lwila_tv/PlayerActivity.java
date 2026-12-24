@@ -1,0 +1,136 @@
+package ly.hazzaz.hafeed_lwila_tv;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Toast;
+
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.ui.DefaultTimeBar;
+import androidx.media3.ui.PlayerView;
+
+/* Full-screen movie player: plays MKV/MP4/HLS, and FFmpeg decodes every sound type (Dolby, DTS, TrueHD...) */
+public class PlayerActivity extends Activity {
+    private ExoPlayer player;
+    private PlayerView view;
+    private boolean done;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        String url = getIntent().getStringExtra("u");
+        int pos = getIntent().getIntExtra("p", 0);
+
+        view = new PlayerView(this);
+        view.setBackgroundColor(Color.BLACK);
+        view.setKeepScreenOn(true);
+        setContentView(view);
+
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true);
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(20000)
+                .setUserAgent("HafeedLwila/3 (Linux; Android) ExoPlayer");
+        DefaultTrackSelector ts = new DefaultTrackSelector(this);
+        ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguage("ar").setPreferredTextLanguage("ar"));
+        player = new ExoPlayer.Builder(this, rf)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
+                .setTrackSelector(ts)
+                .setSeekBackIncrementMs(10000)
+                .setSeekForwardIncrementMs(10000)
+                .build();
+        view.setPlayer(player);
+        view.setShowNextButton(false);
+        view.setShowPreviousButton(false);
+        view.setShowSubtitleButton(true);
+        view.setControllerShowTimeoutMs(4000);
+        View tb = view.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (tb instanceof DefaultTimeBar) ((DefaultTimeBar) tb).setKeyTimeIncrement(10000);
+
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlayerError(PlaybackException e) {
+                Toast.makeText(PlayerActivity.this, "الفيلم ما اشتغلش (" + e.getErrorCodeName() + ")", Toast.LENGTH_LONG).show();
+            }
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_ENDED) close();
+            }
+        });
+        if (url != null) {
+            player.setMediaItem(MediaItem.fromUri(url), (long) pos);
+            player.setPlayWhenReady(true);
+            player.prepare();
+        }
+        view.requestFocus();
+    }
+
+    /* the remote: ◀ ▶ jump 10 seconds, OK pauses; when the bar is open the arrows move between its buttons */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (player != null && e.getAction() == KeyEvent.ACTION_DOWN) {
+            int k = e.getKeyCode();
+            View f = getCurrentFocus();
+            boolean onPlay = f != null && f.getId() == androidx.media3.ui.R.id.exo_play_pause;
+            boolean barOpen = view.isControllerFullyVisible();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_REWIND) { player.seekBack(); view.showController(); return true; }
+            } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) { player.seekForward(); view.showController(); return true; }
+            } else if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (!barOpen) { player.setPlayWhenReady(!player.getPlayWhenReady()); view.showController(); return true; }
+            } else if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_SPACE) {
+                player.setPlayWhenReady(!player.getPlayWhenReady()); view.showController(); return true;
+            } else if (k == KeyEvent.KEYCODE_BACK) {
+                close(); return true;
+            }
+        }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return true;
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void close() {
+        if (done) return;
+        done = true;
+        Intent r = new Intent();
+        if (player != null) {
+            long d = player.getDuration();
+            r.putExtra("pos", (int) Math.max(0, player.getCurrentPosition()));
+            r.putExtra("dur", d == C.TIME_UNSET ? 0 : (int) d);
+            player.stop();
+        }
+        setResult(RESULT_OK, r);
+        finish();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (player != null && !done) player.setPlayWhenReady(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (player != null) { player.release(); player = null; }
+    }
+}

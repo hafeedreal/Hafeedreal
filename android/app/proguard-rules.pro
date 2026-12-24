@@ -1,0 +1,4 @@
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+-keep class ly.hazzaz.hafeed_lwila_tv.** { *; }
+-ignorewarnings
+-dontwarn **

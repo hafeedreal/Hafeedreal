@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ly.hazzaz.hafeed_lwila_tv'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'ly.hazzaz.hafeed_lwila_tv'
+        minSdk 24
+        targetSdk 28
+        versionCode Integer.parseInt((project.findProperty('vcode') ?: '30008').toString())
+        versionName((project.findProperty('vname') ?: '3.0.8').toString())
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging { jniLibs { useLegacyPackaging true } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.9.0'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.9.0'
+    implementation 'androidx.media3:media3-ui:1.9.0'
+    implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
+}

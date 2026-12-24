@@ -747,7 +747,7 @@ HL.screens.settings = {
       row('adult', HL.ico.info, 'إخفاء أقسام الكبار', s.hideAdult ? 'مخفية ✓' : 'ظاهرة') +
       row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
       row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
-      (HL.apk ? row('vplayer', HL.ico.movie, 'مشغّل الأفلام', s.vplayer === 'ext' ? 'برنامج تاني (VLC)' : 'التطبيق') : '') +
+
       row('about', HL.ico.wa, 'عن التطبيق والدعم', HL_CONFIG.shopName) +
       '</div></div>';
     var me = this;
@@ -764,7 +764,6 @@ HL.screens.settings = {
       }
       if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
       if (act === 'profiles') HL.screen.go('profiles', {});
-      if (act === 'vplayer') { HL.saveSetting('vplayer', HL.settings().vplayer === 'ext' ? 'app' : 'ext'); me.render(); HL.nav.focus(HL.$('[data-a=vplayer]', me.el), true); }
       if (act === 'about') me.about();
     };
   },

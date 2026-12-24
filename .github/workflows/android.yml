@@ -1,0 +1,41 @@
+name: Android app (ExoPlayer)
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -r web/* android/app/src/main/assets/
+          V=$(grep -o "version: '[0-9.]*'" web/js/config.js | grep -o "[0-9][0-9.]*[0-9]")
+          VC=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}')
+          echo "version $V ($VC)"
+          cd android && gradle --no-daemon -Pvname="$V" -Pvcode="$VC" assembleRelease
+          ls -la app/build/outputs/apk/release/
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk HafeedLwila-unsigned.apk
+          LATEST=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$LATEST" != "$GITHUB_SHA" ]; then echo "newer commit exists"; exit 0; fi
+          gh release delete android-latest -y --cleanup-tag || true
+          gh release create android-latest HafeedLwila-unsigned.apk --title "Android (unsigned build)" --notes "Built from $GITHUB_SHA" --latest=false
