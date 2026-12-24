@@ -10,3 +10,6 @@
 /version.json
   Cache-Control: no-cache
   Access-Control-Allow-Origin: *
+/ota/*
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
