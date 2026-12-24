@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hafeed Lwila IPTV — تطبيق المشاهدة لشاشات LG وسامسونغ وأندرويد</title>
+<meta name="description" content="Hafeed Lwila IPTV: مشغّل IPTV بالعربي لشاشات LG وسامسونغ وأندرويد والهواتف. من محل الهزاز.">
+<meta property="og:title" content="Hafeed Lwila IPTV">
+<meta property="og:description" content="مشغّل IPTV بالعربي — شاشات LG وسامسونغ وأندرويد والهواتف.">
+<meta property="og:image" content="https://hafeedtv.pages.dev/banner.png">
+<meta name="theme-color" content="#0B0A08">
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0B0A08;--bg2:#15120C;--card:#1B1710;--line:rgba(255,214,120,.14);--gold:#F5B70A;--gold2:#FFD36B;--gold3:#FFE08A;--orange:#FF7A18;--text:#FBF6EA;--text2:#D9CEB6;--text3:#A89A7C}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'IBM Plex Sans Arabic',Tahoma,sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+h1,h2,h3,.brand{font-family:'Alexandria',sans-serif}
+.gold-text{background:linear-gradient(180deg,#FFF3C4,#FFD36B 45%,#F5A70A);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* header */
+.hero{position:relative;overflow:hidden;padding:28px 0 64px;background:
+ radial-gradient(60% 70% at 80% 0%,rgba(245,183,10,.28),rgba(245,183,10,0) 70%),
+ radial-gradient(50% 60% at 10% 30%,rgba(255,122,24,.18),rgba(255,122,24,0) 70%),
+ linear-gradient(160deg,#050403,#0B0A08 55%,#1F170A)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lock{display:flex;align-items:center;gap:12px;direction:ltr}
+.lock img{width:52px;height:52px;border-radius:14px;box-shadow:0 0 24px rgba(245,183,10,.35)}
+.lock b{display:block;font-family:Alexandria;font-weight:800;font-size:22px;letter-spacing:.5px;line-height:1}
+.lock small{display:block;color:#FFB547;font-family:Alexandria;font-size:10.5px;letter-spacing:3.5px;margin-top:5px}
+.shop{font-size:14px;color:var(--text2);border:1px solid var(--line);padding:8px 14px;border-radius:999px;white-space:nowrap}
+.shop:hover{border-color:var(--gold);color:var(--gold2)}
+.hero-main{display:flex;align-items:center;gap:40px;margin-top:48px;flex-wrap:wrap}
+.hero-text{flex:1 1 420px}
+.badge{display:inline-block;font-size:13px;font-weight:600;color:#1A1203;background:linear-gradient(135deg,var(--gold3),var(--gold) 50%,var(--orange));padding:4px 14px;border-radius:999px}
+.hero h1{font-size:clamp(32px,6vw,54px);line-height:1.2;margin:16px 0 12px}
+.hero p.lead{font-size:18px;color:var(--text2);margin:0 0 26px;max-width:560px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:17px;padding:14px 24px;border-radius:14px;transition:transform .15s,box-shadow .15s}
+.btn.primary{color:#1A1203;background:linear-gradient(135deg,var(--gold3),var(--gold) 45%,var(--orange));box-shadow:0 10px 30px rgba(245,140,10,.30)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 14px 40px rgba(245,140,10,.45)}
+.btn.ghost{border:1.5px solid rgba(245,183,10,.55);color:var(--gold2)}
+.btn.ghost:hover{background:rgba(245,183,10,.08)}
+.hero-art{flex:0 1 330px;margin:auto;text-align:center}
+.hero-art img{width:min(300px,70vw);border-radius:64px;filter:drop-shadow(0 30px 60px rgba(0,0,0,.6)) drop-shadow(0 0 50px rgba(245,183,10,.25))}
+.meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;font-size:14px;color:var(--text3)}
+.meta span{border:1px solid var(--line);border-radius:999px;padding:4px 12px}
+/* sections */
+section{padding:64px 0}
+section.alt{background:var(--bg2)}
+.sec-title{font-size:30px;margin:0 0 8px}
+.sec-sub{color:var(--text3);margin:0 0 30px}
+.dl-grid{display:flex;gap:18px;flex-wrap:wrap}
+.dl h3 .new{font-size:12px;background:linear-gradient(135deg,#FFE7A3,#E9A91B);color:#1a1205;border-radius:20px;padding:2px 9px;vertical-align:middle;margin-inline-start:6px;font-weight:800}
+.dl{flex:1 1 300px;background:linear-gradient(180deg,#201A10,#15110B);border:1px solid var(--line);border-radius:22px;padding:26px;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.dl:before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--gold3),var(--gold),var(--orange))}
+.dl .ico{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;background:rgba(245,183,10,.12);color:var(--gold2);margin-bottom:14px}
+.dl .ico svg{width:30px;height:30px}
+.dl h3{margin:0 0 6px;font-size:21px}
+.dl p{margin:0 0 18px;color:var(--text2);font-size:15px;flex:1}
+.dl .small{font-size:13px;color:var(--text3);margin-top:12px}
+.dl .btn{justify-content:center}
+code{direction:ltr;unicode-bidi:embed;background:rgba(245,183,10,.12);color:var(--gold2);padding:2px 8px;border-radius:6px;font-size:.95em}
+.pills{display:flex;flex-wrap:wrap;gap:12px}
+.pill{flex:1 1 220px;display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;font-weight:600}
+.pill i{font-style:normal;font-size:22px}
+.feat{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding:0;margin:0;list-style:none}
+.feat li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;color:var(--text2);font-size:15px}
+.feat li b{color:var(--text);display:block;font-size:16px;margin-bottom:2px}
+.steps{counter-reset:s;display:grid;gap:14px;padding:0;margin:0;list-style:none}
+.steps li{counter-increment:s;position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 70px 18px 18px;color:var(--text2)}
+.steps li:before{content:counter(s);position:absolute;right:18px;top:16px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#1A1203;background:linear-gradient(135deg,var(--gold3),var(--gold),var(--orange))}
+.steps li b{color:var(--text)}
+.two{display:flex;gap:30px;flex-wrap:wrap}
+.two>div{flex:1 1 420px}
+.shot{border-radius:18px;border:1px solid var(--line);width:100%;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.note{border:1px dashed rgba(245,183,10,.35);border-radius:16px;padding:18px;color:var(--text2);font-size:15px;background:rgba(245,183,10,.04)}
+.hz{display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:linear-gradient(135deg,#221909,#120F09);border:1px solid rgba(245,183,10,.35);border-radius:24px;padding:26px}
+.hz .t{flex:1 1 300px}
+.hz h3{margin:0 0 6px;font-size:24px}
+.hz p{margin:0;color:var(--text2)}
+footer{padding:30px 0 40px;color:var(--text3);font-size:14px;border-top:1px solid var(--line)}
+footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media(max-width:600px){.hero-main{margin-top:30px}.btn{width:100%;justify-content:center}.shop{display:none}}
+</style>
+</head>
+<body>
+<header class="hero">
+ <div class="wrap">
+  <div class="top">
+   <a class="lock" href="./"><img src="icon.png" alt=""><span><b class="gold-text">HAFEED LWILA</b><small>IPTV PLAYER</small></span></a>
+   <a class="shop" href="https://hazzaz-store.pages.dev/">🎮 محل الهزاز</a>
+  </div>
+  <div class="hero-main">
+   <div class="hero-text">
+    <span class="badge">النسخة الذهبية الجديدة ✨</span>
+    <h1>مشاهدتك كلها <span class="gold-text">في تطبيق واحد</span></h1>
+    <p class="lead">مشغّل IPTV عربي لشاشات LG وسامسونغ وأندرويد والهواتف. قنوات مباشرة وأفلام ومسلسلات من اشتراكك، وقسم للقرآن والمصارعة، وكل شي بالريموت.</p>
+    <div class="cta">
+     <a class="btn primary" href="#download">⬇ نزّل التطبيق</a>
+     <a class="btn ghost" href="#install">طريقة التثبيت</a>
+    </div>
+    <div class="meta"><span>LG webOS</span><span>سامسونغ Tizen</span><span>أندرويد 7+</span><span>الإصدار 3.0.4</span></div>
+   </div>
+   <div class="hero-art"><img src="icon.png" alt="Hafeed Lwila IPTV"></div>
+  </div>
+ </div>
+</header>
+
+<section id="download">
+ <div class="wrap">
+  <h2 class="sec-title">اختار جهازك ونزّل</h2>
+  <p class="sec-sub">كل الأجهزة فيها نفس التطبيق الذهبي الجديد، وكل نسخة مخصّصة لنوع جهاز.</p>
+  <div class="dl-grid">
+   <div class="dl">
+    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8M12 18v3"/></svg></div>
+    <h3>شاشات أندرويد والرسيفرات <span class="new">جديد</span></h3>
+    <p>Android TV، Google TV، الرسيفرات والبوكسات (أندرويد 7 وطالع). نفس النسخة الذهبية الجديدة، وتتفعّل بكود من المحل.</p>
+    <a class="btn primary" href="HafeedLwila-TV.apk" download>⬇ تحميل للشاشة (0.5 ميغا)</a>
+    <div class="small">من تطبيق Downloader اكتب: <code>hafeedtv.pages.dev/tv</code></div>
+   </div>
+   <div class="dl">
+    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div>
+    <h3>الهواتف والتابلت <span class="new">جديد</span></h3>
+    <p>لموبايلات وتابلت أندرويد (7 وطالع). التطبيق يفتح بالعرض، وتقدر تتحكم فيه باللمس.</p>
+    <a class="btn primary" href="HafeedLwila-Phone.apk" download>⬇ تحميل للهاتف (0.5 ميغا)</a>
+    <div class="small">أو افتح: <code>hafeedtv.pages.dev/phone</code></div>
+   </div>
+   <div class="dl">
+    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M7 21h10"/><path d="M10 8.5l4 2.5-4 2.5z" fill="currentColor" stroke="none"/></svg></div>
+    <h3>شاشات LG <span class="new">جديد</span></h3>
+    <p>النسخة الجديدة بستايل ذهبي، لشاشات LG بنظام webOS. تتثبت من الكمبيوتر بوضع المطوّر، وتتفعّل بكود من المحل.</p>
+    <a class="btn primary" href="HafeedLwila-LG.ipk" download>⬇ تحميل لـ LG (0.4 ميغا)</a>
+    <div class="small">ملف ipk — شوف طريقة التثبيت تحت</div>
+   </div>
+   <div class="dl">
+    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M7 21h10"/><path d="M9 10.5h6M12 7.5v6"/></svg></div>
+    <h3>شاشات سامسونغ <span class="new">جديد</span></h3>
+    <p>لشاشات سامسونغ الذكية (Tizen) من 2017 وطالع. تتثبت من الكمبيوتر بوضع المطوّر، وتتفعّل بكود من المحل.</p>
+    <a class="btn primary" href="HafeedLwila-Samsung.wgt" download>⬇ تحميل لسامسونغ (0.4 ميغا)</a>
+    <div class="small">ملف wgt — شوف طريقة التثبيت تحت</div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="alt">
+ <div class="wrap">
+  <div class="pills">
+   <div class="pill"><i>🔑</i>تفعيل بكود من محل الهزاز</div>
+   <div class="pill"><i>🇱🇾</i>عربي بالكامل</div>
+   <div class="pill"><i>🎮</i>كل شي بالريموت</div>
+   <div class="pill"><i>🚫</i>بدون إعلانات</div>
+  </div>
+ </div>
+</section>
+
+<section>
+ <div class="wrap">
+  <h2 class="sec-title">شن فيه؟</h2>
+  <p class="sec-sub">أهم المميزات اللي تسهّل عليك المشاهدة كل يوم.</p>
+  <ul class="feat">
+   <li><b>بث مباشر مع الدليل</b>شن يعرض توا وشن الجاي في كل قناة.</li>
+   <li><b>أفلام ومسلسلات</b>بالمواسم والحلقات، مع الصور والتقييم والقصة.</li>
+   <li><b>كمّل من وين وقفت</b>الأفلام والحلقات تكمل من نفس الدقيقة.</li>
+   <li><b>الحلقة الجاية تلقائي</b>لما تخلص الحلقة تبدا اللي بعدها بروحها.</li>
+   <li><b>المفضلة بزر واحد</b>الزر الأحمر في الريموت يزيد ولا يشيل من المفضلة.</li>
+   <li><b>قسم القرآن الكريم</b>قنوات وإذاعات القرآن من اشتراكك في مكان واحد.</li>
+   <li><b>قسم المصارعة</b>WWE وAEW وغيرهم مجمّعين في قسم خاص.</li>
+   <li><b>بحث بالعربي</b>بحث واحد في القنوات والأفلام والمسلسلات.</li>
+   <li><b>تقليب القنوات بالأرقام</b>اكتب رقم القناة ولا قلّب بالأسهم.</li>
+   <li><b>أكثر من اشتراك</b>Xtream Codes ولا رابط M3U، وتبدّل بينهم بسهولة.</li>
+   <li><b>إعادة اتصال تلقائي</b>لو البث وقف يجرب رابط آخر بروحه.</li>
+   <li><b>إخفاء أقسام الكبار</b>مخفية من الأول وتقدر تتحكم فيها.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="alt">
+ <div class="wrap two">
+  <div>
+   <h2 class="sec-title">ستايل ذهبي <span class="gold-text">وسهل بالريموت</span></h2>
+   <p class="sec-sub" style="margin-bottom:16px">الشاشة الرئيسية فيها البث والأفلام والمسلسلات بخط كبير، وتحتهم المفضلة وكمّل المشاهدة والقرآن والمصارعة والبحث. كل شي يمشي بالأسهم وOK.</p>
+   <div class="note">💡 التطبيق مشغّل فقط: ما فيهش قنوات ولا أفلام من عنده. تدخل اشتراكك الخاص (Xtream Codes أو رابط M3U) وتتفرج عليه.</div>
+  </div>
+  <div><img class="shot" src="shot-home.jpg" alt="الشاشة الرئيسية في التطبيق" loading="lazy"><img class="shot" style="margin-top:14px" src="shot-live.jpg" alt="شاشة البث المباشر" loading="lazy"></div>
+ </div>
+</section>
+
+<section id="install">
+ <div class="wrap">
+  <h2 class="sec-title">طريقة التثبيت</h2>
+  <p class="sec-sub">على شاشات أندرويد والرسيفرات:</p>
+  <ol class="steps">
+   <li>افتح تطبيق <b>Downloader</b> أو أي متصفح في الشاشة، واكتب <code>hafeedtv.pages.dev/tv</code> — أو نزّل الملف على فلاشة من الهاتف وركّبها في الشاشة.</li>
+   <li>لما يسألك، فعّل <b>التثبيت من مصادر غير معروفة</b> للتطبيق اللي تنزّل منه، وبعدين اضغط <b>تثبيت</b>.</li>
+   <li>افتح <b>Hafeed Lwila</b> واكتب <b>كود التفعيل</b> من المحل، وبعدين امسح رمز QR بالتليفون والصق رابط الاشتراك.</li>
+  </ol>
+  <p class="sec-sub" style="margin:28px 0 16px">على شاشات LG:</p>
+  <ol class="steps">
+   <li>فعّل <b>Developer Mode</b> في الشاشة، ونزّل ملف <b>LG</b> على الكمبيوتر.</li>
+   <li>ثبّته ببرنامج <b>webOS Dev Manager</b> أو بأمر <code>ares-install</code>.</li>
+   <li>افتح التطبيق واكتب <b>كود التفعيل</b> اللي عطاك المحل، وبعدين زيد اشتراكك.</li>
+  </ol>
+  <p class="sec-sub" style="margin:28px 0 16px">على شاشات سامسونغ:</p>
+  <ol class="steps">
+   <li>في الشاشة افتح <b>Apps</b> واكتب بالريموت <code>12345</code>، وشغّل <b>Developer mode</b> وحط فيه رقم IP متاع الكمبيوتر، وطفّي الشاشة وشغّلها.</li>
+   <li>نزّل ملف <b>سامسونغ</b> على الكمبيوتر وثبّته ببرنامج <b>Tizen Studio</b> ولا <b>Apps2Samsung</b>.</li>
+   <li>افتح التطبيق واكتب <b>كود التفعيل</b> اللي عطاك المحل، وبعدين زيد اشتراكك.</li>
+  </ol>
+  <div class="note" style="margin-top:20px">🔑 كود التفعيل تاخذه من <b>محل الهزاز</b> — كل كود يخدم على عدد الشاشات اللي تتفق عليه مع المحل. ولو تبي المحل يثبتهولك، تواصل معانا.</div>
+ </div>
+</section>
+
+<section class="alt">
+ <div class="wrap">
+  <div class="hz">
+   <div class="t">
+    <h3>من <span class="gold-text">محل الهزاز</span> 🎮</h3>
+    <p>صيانة الأجهزة وتفعيل الألعاب. تحتاج مساعدة في التثبيت ولا عندك سؤال؟ كلمنا.</p>
+   </div>
+   <div class="cta">
+    <a class="btn primary" href="https://wa.me/218917777697">واتساب</a>
+    <a class="btn ghost" href="tel:0917777697"><span dir="ltr">0917777697</span></a>
+    <a class="btn ghost" href="https://hazzaz-store.pages.dev/">موقع المحل</a>
+   </div>
+  </div>
+ </div>
+</section>
+
+<footer>
+ <div class="wrap">
+  <span>© Hafeed Lwila IPTV — محل الهزاز</span>
+  <span>التطبيق ما يرسل إلا كود التفعيل ورقم الجهاز باش يتأكد من الاشتراك.</span>
+ </div>
+</footer>
+</body>
+</html>
