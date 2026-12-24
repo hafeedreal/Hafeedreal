@@ -1,7 +1,7 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.1.0',
+  version: '3.1.1',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',

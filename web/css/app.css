@@ -397,6 +397,10 @@ html.nogap .btn > svg, html.nogap .tab > svg, html.nogap .rowt > svg, html.nogap
 html.tv #bg .glow, html.tv #bg .grain { display: none; }
 html.tv *, html.tv *::before, html.tv *::after { box-shadow: none !important; text-shadow: none !important; transition: none !important; animation-duration: 0s !important; }
 html.tv .lstat .dot { animation: none; opacity: 1; }
+html.tv .poster, html.tv .ch, html.tv .cat { contain: layout paint style; }
+html.tv .poster.focus { transform: none; }
+html.tv .poster .pimg { border-width: 0; }
+html.tv .poster.focus .pimg { outline: .45rem solid var(--g2); outline-offset: -.45rem; border-width: 0; }
 html.tv .chlist { -webkit-mask-image: none; mask-image: none; }
 html.tv .backdrop { opacity: .35; }
 html.tv .spin { animation-duration: .9s !important; }

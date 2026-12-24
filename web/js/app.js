@@ -37,6 +37,47 @@ HL.app = {
     else if (HL.prof.list().length > 1) HL.screen.reset('profiles', {});
     else HL.screen.reset('home');
   },
+  /* Android app: a new version on the download site — update from inside the app */
+  updateAvailable: function (name, notes) {
+    HL.app.upd = { name: name, notes: notes };
+    var show = function () {
+      var s = HL.screen.top();
+      if (!s || s.name === 'player' || HL.modal.top()) { setTimeout(show, 4000); return; }
+      HL.app.updModal();
+    };
+    setTimeout(show, 1500);
+  },
+  updModal: function () {
+    var u = HL.app.upd || {};
+    var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' فيه نسخة جديدة ' + HL.esc(u.name || '') + '</div>' +
+      '<div class="mtext upd-t">' + (u.notes ? HL.esc(u.notes) + '<br>' : '') + 'التحديث ياخذ دقيقة، والحسابات والمفضلة يقعدو زي ما هم.</div>' +
+      '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' حدّث توا</button><button class="btn big f" data-u="later">بعدين</button></div>');
+    HL.app.updM = m;
+    m.el.onclick = function (e) {
+      var b = e.target.closest('[data-u]'); if (!b) return;
+      if (b.getAttribute('data-u') === 'later') { HL.modal.close(m); HL.app.updM = null; return; }
+      HL.$('.upd-t', m.el).innerHTML = '<div class="spin"></div> يحمّل في التحديث…';
+      HL.$('.mbtns', m.el).style.display = 'none';
+      location.href = 'hl://update';
+    };
+  },
+  updProgress: function (p) {
+    var m = HL.app.updM; if (!m) return;
+    var t = HL.$('.upd-t', m.el); if (!t) return;
+    if (p >= 100) { t.innerHTML = 'اضغط <b>تثبيت</b> في الشاشة اللي طلعت، ويكمّل التحديث وحده.'; setTimeout(function () { if (HL.app.updM === m) { HL.modal.close(m); HL.app.updM = null; } }, 15000); }
+    else t.innerHTML = '<div class="spin"></div> يحمّل في التحديث… ' + (p >= 0 ? p + '٪' : '');
+  },
+  updNeedPerm: function () {
+    var m = HL.app.updM; if (!m) return;
+    HL.$('.upd-t', m.el).innerHTML = 'أول مرة بس: فعّل <b>السماح</b> للتطبيق يثبّت التحديثات في الشاشة اللي طلعت، وارجع واضغط <b>حدّث توا</b> مرة ثانية.';
+    HL.$('.mbtns', m.el).style.display = '';
+  },
+  updFail: function () {
+    var m = HL.app.updM;
+    if (m) { HL.$('.upd-t', m.el).textContent = 'ما كملش التحميل — تأكد من النت وعاود.'; HL.$('.mbtns', m.el).style.display = ''; }
+    else HL.toast('ما كملش التحديث — عاود بعدين');
+  },
+  updNone: function (err) { HL.toast(err ? 'ما قدرناش نتأكد من التحديث — تأكد من النت' : 'عندك آخر نسخة ✓'); },
   /* the "تحديث" button: get channels, movies and series again from the server */
   refresh: function (after) {
     if (HL.app.refreshing) return;

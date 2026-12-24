@@ -391,8 +391,14 @@ HL.qr = function (text, cell) {
 };
 
 /* ---------- poster image with fallback ---------- */
+/* Android app: posters come small and saved on the device (the app shrinks them), so moving between them is light */
+HL.imgSrc = function (src) {
+  src = String(src);
+  if (HL.apk && /^https?:\/\//i.test(src)) return 'https://hlimg.local/i?w=400&u=' + encodeURIComponent(src);
+  return src;
+};
 HL.img = function (src, cls, alt) {
   var ph = HL.esc(String(alt || '').replace(/^[\s\-_.|:()\[\]#*]+/, '').slice(0, 2));
   return '<div class="ph ' + (cls || '') + '"><span>' + ph + '</span>' +
-    (src ? '<img src="' + HL.esc(src) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div>';
+    (src ? '<img src="' + HL.esc(HL.imgSrc(src)) + '" alt="" loading="lazy" decoding="async" onerror="this.parentNode.removeChild(this)">' : '') + '</div>';
 };

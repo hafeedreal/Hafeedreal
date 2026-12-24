@@ -759,6 +759,7 @@ HL.screens.settings = {
       row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
       row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
 
+      (HL.apk ? row('appupd', HL.ico.refresh, 'تحديث التطبيق', 'الإصدار ' + HL_CONFIG.version) : '') +
       row('about', HL.ico.wa, 'عن التطبيق والدعم', HL_CONFIG.shopName) +
       '</div></div>';
     var me = this;
@@ -775,6 +776,7 @@ HL.screens.settings = {
       }
       if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
       if (act === 'profiles') HL.screen.go('profiles', {});
+      if (act === 'appupd') { HL.toast('يشوف في التحديث…', 1500); location.href = 'hl://checkupdate'; }
       if (act === 'about') me.about();
     };
   },
