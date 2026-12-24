@@ -1,7 +1,7 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.1.7',
+  version: '3.1.8',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',
@@ -32,7 +32,7 @@ var HL = window.HL = {};
 
 /* on TVs switch to a lighter look (no blur, no shadows, no animations) so the remote feels quick */
 (function () {
-  if (/Web0S|webOS|Tizen|SMART-TV|SmartTV|NetCast|HbbTV|Android/i.test(navigator.userAgent) || /[?&]tv=1/.test(location.search)) document.documentElement.className += ' tv';
+  if (/Web0S|webOS|Tizen|SMART-TV|SmartTV|NetCast|HbbTV|Android|VIDAA|Hisense|HiTV|Opera TV|OMI\//i.test(navigator.userAgent) || /[?&]tv=1/.test(location.search)) document.documentElement.className += ' tv';
 })();
 
 /* phones and tablets (touch, not a TV): on-screen back button and tap controls */
@@ -148,7 +148,14 @@ HL.http = function (url, opt) {
   });
   return HL.httpXhr(url, opt);
 };
+/* app opened from the site (Hisense VIDAA): the browser blocks plain-http requests from an https page,
+   so lists and accounts go through the site's own relay (the videos themselves still play directly) */
+HL.relay = function (url) {
+  if (location.protocol === 'https:' && /^http:\/\//i.test(url)) return location.origin + '/proxy?u=' + encodeURIComponent(url);
+  return url;
+};
 HL.httpXhr = function (url, opt) {
+  url = HL.relay(url);
   return new Promise(function (resolve, reject) {
     var x = new XMLHttpRequest();
     x.open(opt.method || 'GET', url, true);
@@ -2394,7 +2401,7 @@ HL.app = {
 HL.ota = {
   base: 'https://hafeedtv.pages.dev/ota/',
   check: function () {
-    if (!window.HL_NEWER) return;
+    if (!window.HL_NEWER || /^https?:/.test(location.protocol)) return;  /* the site copy is always the newest */
     HL.http(HL.ota.base + 'version.json?t=' + Date.now(), { timeout: 15000 }).then(function (r) {
       if (!r || !r.v || !HL_NEWER(r.v, HL_CONFIG.version)) return;
       var ls = localStorage;
