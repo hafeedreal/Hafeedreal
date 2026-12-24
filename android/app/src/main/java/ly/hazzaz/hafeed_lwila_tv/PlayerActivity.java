@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Toast;
@@ -84,6 +85,14 @@ public class PlayerActivity extends Activity {
         view.setShowPreviousButton(false);
         view.setShowSubtitleButton(true);
         view.setControllerShowTimeoutMs(4000);
+        // the bar opens only when you press a button, and the remote's focus sits on the picture, not on the gear
+        view.setControllerAutoShow(false);
+        view.setFocusable(true);
+        view.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) vis -> {
+            if (vis != View.VISIBLE) view.requestFocus();
+        });
+        view.hideController();
         View tb = view.findViewById(androidx.media3.ui.R.id.exo_progress);
         if (tb instanceof DefaultTimeBar) ((DefaultTimeBar) tb).setKeyTimeIncrement(10000);
 
@@ -126,7 +135,17 @@ public class PlayerActivity extends Activity {
         view.requestFocus();
     }
 
-    /* the remote: ◀ ▶ jump 10 seconds, OK pauses; when the bar is open the arrows move between its buttons */
+    /* open the bar with the focus on play/pause (never left sitting on the gear) */
+    private void showBar(boolean focusPlay) {
+        boolean wasOpen = view.isControllerFullyVisible();
+        view.showController();
+        if (focusPlay || !wasOpen) {
+            View pp = view.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+            if (pp != null) pp.requestFocus();
+        }
+    }
+
+    /* the remote: ◀ ▶ jump 10 seconds, OK pauses, ▲ ▼ open the bar; when the bar is open the arrows move between its buttons */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (player != null && e.getAction() == KeyEvent.ACTION_DOWN) {
@@ -135,14 +154,17 @@ public class PlayerActivity extends Activity {
             boolean onPlay = f != null && f.getId() == androidx.media3.ui.R.id.exo_play_pause;
             boolean barOpen = view.isControllerFullyVisible();
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_REWIND) { player.seekBack(); view.showController(); return true; }
+                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_REWIND) { player.seekBack(); showBar(false); return true; }
             } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) { player.seekForward(); view.showController(); return true; }
+                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) { player.seekForward(); showBar(false); return true; }
+            } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (!barOpen) { showBar(true); return true; }
             } else if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                if (!barOpen) { player.setPlayWhenReady(!player.getPlayWhenReady()); view.showController(); return true; }
+                if (!barOpen) { player.setPlayWhenReady(!player.getPlayWhenReady()); showBar(true); return true; }
             } else if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_SPACE) {
-                player.setPlayWhenReady(!player.getPlayWhenReady()); view.showController(); return true;
+                player.setPlayWhenReady(!player.getPlayWhenReady()); showBar(false); return true;
             } else if (k == KeyEvent.KEYCODE_BACK) {
+                if (barOpen) { view.hideController(); return true; }
                 close(); return true;
             }
         }
