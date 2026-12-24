@@ -33,6 +33,15 @@ class PlayerVC: UIViewController {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .landscapeRight }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if startedPlay { return }
+        startedPlay = true
+        let relayed = Relay.shared.url(for: source)
+        usingRelay = relayed != nil
+        open(relayed ?? URL(string: source), from: startMs)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -70,10 +79,21 @@ class PlayerVC: UIViewController {
         view.addGestureRecognizer(swipe)
 
         mp.drawable = video
-        let relayed = Relay.shared.url(for: source)
-        usingRelay = relayed != nil
-        open(relayed ?? URL(string: source), from: startMs)
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+        dbg.textColor = UIColor(white: 1, alpha: 0.45)
+        dbg.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        dbg.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(dbg)
+        NSLayoutConstraint.activate([
+            dbg.leftAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.leftAnchor, constant: 20),
+            dbg.topAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.topAnchor, constant: 62)
+        ])
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.beats += 1
+            let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            self.dbg.text = "b\(b) • \(self.beats / 2)s • \(self.lastState) • \(self.lastMs / 1000)s • \(self.usingRelay ? "R" : "D")\(self.reading ? "…" : "")"
+            self.tick()
+        }
         showOverlay()
     }
 
@@ -82,6 +102,10 @@ class PlayerVC: UIViewController {
     private var reading = false
     private var playing = false
     private var seekedStart = false
+    private let dbg = UILabel()
+    private var beats = 0
+    private var lastState = "-"
+    private var startedPlay = false
     private var usingRelay = false
     private var retried = false
     private let started = Date()
@@ -135,6 +159,7 @@ class PlayerVC: UIViewController {
         tracks.layer.cornerRadius = 16
         tracks.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
 
+        slider.semanticContentAttribute = .forceLeftToRight
         slider.minimumTrackTintColor = gold
         slider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.3)
         slider.thumbTintColor = gold
@@ -152,27 +177,27 @@ class PlayerVC: UIViewController {
         let g = overlay.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             close.topAnchor.constraint(equalTo: g.topAnchor, constant: 10),
-            close.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            close.leftAnchor.constraint(equalTo: g.leftAnchor, constant: 16),
             close.widthAnchor.constraint(equalToConstant: 48), close.heightAnchor.constraint(equalToConstant: 48),
             title.centerYAnchor.constraint(equalTo: close.centerYAnchor),
-            title.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
-            title.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 16),
+            title.rightAnchor.constraint(equalTo: g.rightAnchor, constant: -20),
+            title.leftAnchor.constraint(equalTo: close.rightAnchor, constant: 16),
             playBtn.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
             playBtn.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
             playBtn.widthAnchor.constraint(equalToConstant: 72), playBtn.heightAnchor.constraint(equalToConstant: 72),
             back.centerYAnchor.constraint(equalTo: playBtn.centerYAnchor),
-            back.trailingAnchor.constraint(equalTo: playBtn.leadingAnchor, constant: -50),
+            back.rightAnchor.constraint(equalTo: playBtn.leftAnchor, constant: -50),
             fwd.centerYAnchor.constraint(equalTo: playBtn.centerYAnchor),
-            fwd.leadingAnchor.constraint(equalTo: playBtn.trailingAnchor, constant: 50),
-            curLbl.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
+            fwd.leftAnchor.constraint(equalTo: playBtn.rightAnchor, constant: 50),
+            curLbl.leftAnchor.constraint(equalTo: g.leftAnchor, constant: 20),
             curLbl.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -18),
-            durLbl.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
+            durLbl.rightAnchor.constraint(equalTo: g.rightAnchor, constant: -20),
             durLbl.centerYAnchor.constraint(equalTo: curLbl.centerYAnchor),
-            slider.leadingAnchor.constraint(equalTo: curLbl.trailingAnchor, constant: 12),
-            slider.trailingAnchor.constraint(equalTo: durLbl.leadingAnchor, constant: -12),
+            slider.leftAnchor.constraint(equalTo: curLbl.rightAnchor, constant: 12),
+            slider.rightAnchor.constraint(equalTo: durLbl.leftAnchor, constant: -12),
             slider.centerYAnchor.constraint(equalTo: curLbl.centerYAnchor),
             tracks.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -14),
-            tracks.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20)
+            tracks.rightAnchor.constraint(equalTo: g.rightAnchor, constant: -20)
         ])
     }
 
@@ -196,6 +221,7 @@ class PlayerVC: UIViewController {
 
     private func update(_ st: VLCMediaPlayerState, _ t: Int, _ len: Int, _ pl: Bool) {
         if closed { return }
+        lastState = ["stopped", "opening", "buffering", "ended", "error", "playing", "paused", "esAdded"][min(7, max(0, st.rawValue))]
         playing = pl
         if t > 0 { lastMs = t }
         if len > 0 { lenMs = len }
