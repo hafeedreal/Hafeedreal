@@ -57,9 +57,9 @@ HL.screens.player = {
       if (!me.osdOn) { me.showOsd(5000); return; }
       if (me.mode === 'live') me.hideOsd(); else me.toggle();
     });
-    v.addEventListener('playing', function () { me.busy.style.display = 'none'; me.msg.style.display = 'none'; me.lastT = Date.now(); });
+    v.addEventListener('playing', function () { me.busy.style.display = 'none'; me.msg.style.display = 'none'; me.lastT = Date.now(); me.hadPlay = true; me.tries = 0; });
     v.addEventListener('waiting', function () { me.busy.style.display = ''; });
-    v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (me.osdOn) me.drawProgress(); });
+    v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (v.currentTime > 1) me.lastPos = v.currentTime; if (me.osdOn) me.drawProgress(); });
     v.addEventListener('error', function () { me.fail(); });
     v.addEventListener('ended', function () { me.ended(); });
     v.addEventListener('loadedmetadata', function () {
@@ -70,7 +70,7 @@ HL.screens.player = {
   start: function (item, resume) {
     this.item = item; this.mode = item.k === 'live' ? 'live' : (item.k === 'ep' ? 'ep' : 'vod');
     this.urls = this.mode === 'live' ? HL.api.liveUrls(item) : (this.mode === 'ep' ? HL.api.epUrls(item) : HL.api.vodUrls(item));
-    this.ui = 0; this.resumeAt = resume || 0; this.epg = [];
+    this.ui = 0; this.resumeAt = resume || 0; this.epg = []; this.hadPlay = false; this.tries = 0; this.lastPos = 0; clearTimeout(this.rcT);
     this.busy.style.display = ''; this.msg.style.display = 'none';
     if (this.mode === 'live') {
       HL.store.set(HL.recent.llKey(), { id: item.id, cat: item.cat });
@@ -115,10 +115,57 @@ HL.screens.player = {
     this.recovered = 0;
     try { this.v.removeAttribute('src'); this.v.load(); } catch (e) { }
   },
+  /* the net dropped while watching: close the old connection completely, wait a bit, and connect again on our own
+     (many subscriptions allow one connection; the server keeps the old one "open" for a while after the net drops) */
+  reconnect: function () {
+    var me = this;
+    if (this.dead) return;
+    this.kill();
+    this.tries = (this.tries || 0) + 1;
+    if (this.tries > 12) { this.hadPlay = false; this.ui = this.urls.length - 1; this.fail(); return; }
+    if (this.mode !== 'live' && this.lastPos > 5) this.resumeAt = Math.max(0, this.lastPos - 3);
+    var wait = [2, 3, 5, 8, 10, 12, 15, 15, 20, 20, 25, 30][this.tries - 1] || 30;
+    var show = function (text, sub) {
+      me.busy.style.display = 'none';
+      me.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + text + '</div>' + (sub ? '<div class="pm-s">' + sub + '</div>' : '') +
+        '<div class="mbtns"><button class="btn gold f default" data-a="now">عاود الحين</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+      me.msg.style.display = '';
+      HL.$('[data-a=now]', me.msg).onclick = function () { clearTimeout(me.rcT); me.go(); };
+      HL.$('[data-a=back]', me.msg).onclick = function () { HL.screen.back(); };
+      if (!HL.nav.cur || !me.msg.contains(HL.nav.cur)) { HL.nav.cur = null; HL.nav.first(); }
+    };
+    this.go = function () {
+      if (me.dead || HL.screen.top() !== me) return;
+      me.msg.style.display = 'none'; me.msg.innerHTML = ''; me.busy.style.display = '';
+      me.ui = 0; me.load();
+    };
+    show('النت ضعف — يعاود يتصل وحده…', 'محاولة ' + this.tries + ' • ما تحتاجش تطفي الشاشة');
+    clearTimeout(this.rcT);
+    this.rcT = setTimeout(function () {
+      /* before connecting again, ask the subscription if the old connection is still counted */
+      me.connFree().then(function (free) {
+        if (me.dead || HL.screen.top() !== me) return;
+        if (free) { me.go(); return; }
+        show('السيرفر مازال حاسب الاتصال القديم', 'يتسكّر وحده بعد شوية (عادة أقل من دقيقة) — التطبيق يستنى ويعاود بروحه');
+        me.rcT = setTimeout(function () { me.tries--; me.reconnect(); }, 10000);
+      });
+    }, wait * 1000);
+  },
+  /* true when the subscription has a free connection (or when we can't tell) */
+  connFree: function () {
+    var a = HL.api.acc();
+    if (!a || a.type === 'm3u') return Promise.resolve(true);
+    return HL.api.call('', null, a).then(function (r) {
+      var u = r && r.user_info; if (!u) return true;
+      var act = +u.active_cons, max = +u.max_connections;
+      return !(max > 0 && act >= max);
+    }, function () { return true; });
+  },
   fail: function () {
     if (this.dead || this.failing) return; this.failing = true;
     var me = this;
     setTimeout(function () { me.failing = false; }, 600);
+    if (this.hadPlay) { this.reconnect(); return; }
     if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
     if (HL.nativePlayer() && this.mode !== 'live' && !this.nativeTried) { this.goNative(); return; }
     this.kill();
@@ -141,6 +188,17 @@ HL.screens.player = {
       HL.nav.cur = null; HL.nav.first();
       return;
     }
+    if (!this.connChecked) {
+      this.connChecked = true;
+      this.busy.style.display = '';
+      this.connFree().then(function (free) {
+        if (me.dead || HL.screen.top() !== me) return;
+        if (!free) { me.hadPlay = true; me.tries = 0; me.reconnect(); return; }
+        me.fail();
+      });
+      return;
+    }
+    this.connChecked = false;
     this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
       (this.mode === 'live' ? 'القناة هذي ما تشتغلش الحين' : 'الفيديو هذا ما اشتغلش') + '</div>' +
       '<div class="pm-s">ممكن السيرفر واقف أو الاشتراك وصل لعدد الأجهزة المسموح' + (this.mode === 'live' ? ' — جرّب قناة تانية بالأسهم ▲▼' : '') + '</div>' +
@@ -154,7 +212,7 @@ HL.screens.player = {
     /* stream frozen? try again / next format */
     var v = this.v;
     if (this.msg.style.display !== 'none' && this.msg.innerHTML) return;
-    if (!v.paused && Date.now() - this.lastT > 20000 && Date.now() - this.started > 20000) { this.started = Date.now(); this.fail(); }
+    if (!v.paused && Date.now() - this.lastT > (this.hadPlay ? 12000 : 20000) && Date.now() - this.started > 15000) { this.started = Date.now(); this.fail(); }
     if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
   },
@@ -324,7 +382,7 @@ HL.screens.player = {
     this.dead = true;
     if (this._mm) { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); }
     if (this.mode !== 'live') this.save();
-    clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT);
+    clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT); clearTimeout(this.rcT);
     this.kill();
     if (this.params.onClose) this.params.onClose();
   }

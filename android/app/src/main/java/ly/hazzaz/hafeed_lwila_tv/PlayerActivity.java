@@ -20,6 +20,12 @@ import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
 
@@ -28,6 +34,9 @@ public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private boolean done;
+    private int tries = 0;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private TextView note;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -40,7 +49,18 @@ public class PlayerActivity extends Activity {
         view = new PlayerView(this);
         view.setBackgroundColor(Color.BLACK);
         view.setKeepScreenOn(true);
-        setContentView(view);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        note = new TextView(this);
+        note.setTextColor(Color.WHITE);
+        note.setTextSize(20);
+        note.setBackgroundColor(0xCC000000);
+        note.setPadding(40, 24, 40, 24);
+        note.setGravity(Gravity.CENTER);
+        note.setVisibility(View.GONE);
+        FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        root.addView(note, nl);
+        setContentView(root);
 
         DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -53,7 +73,8 @@ public class PlayerActivity extends Activity {
         DefaultTrackSelector ts = new DefaultTrackSelector(this);
         ts.setParameters(ts.buildUponParameters().setPreferredAudioLanguage("ar").setPreferredTextLanguage("ar"));
         player = new ExoPlayer.Builder(this, rf)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http))
+                        .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(8)))
                 .setTrackSelector(ts)
                 .setSeekBackIncrementMs(10000)
                 .setSeekForwardIncrementMs(10000)
@@ -67,13 +88,34 @@ public class PlayerActivity extends Activity {
         if (tb instanceof DefaultTimeBar) ((DefaultTimeBar) tb).setKeyTimeIncrement(10000);
 
         player.addListener(new Player.Listener() {
+            /* the net dropped: wait a bit and connect again on our own, from the same place */
             @Override
             public void onPlayerError(PlaybackException e) {
-                Toast.makeText(PlayerActivity.this, "الفيلم ما اشتغلش (" + e.getErrorCodeName() + ")", Toast.LENGTH_LONG).show();
+                if (done) return;
+                tries++;
+                if (tries > 12) {
+                    note.setText("الفيلم ما اشتغلش — تأكد من النت واضغط رجوع وعاود");
+                    note.setVisibility(View.VISIBLE);
+                    return;
+                }
+                int[] waits = {2, 3, 5, 8, 10, 12, 15, 15, 20, 20, 25, 30};
+                int w = waits[Math.min(tries - 1, waits.length - 1)];
+                note.setText("النت ضعف — يعاود يتصل وحده… (محاولة " + tries + ")");
+                note.setVisibility(View.VISIBLE);
+                h.postDelayed(() -> {
+                    if (done || player == null) return;
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                }, w * 1000L);
             }
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_ENDED) close();
+                if (state == Player.STATE_READY) { note.setVisibility(View.GONE); }
+            }
+            @Override
+            public void onIsPlayingChanged(boolean playing) {
+                if (playing) { tries = 0; note.setVisibility(View.GONE); }
             }
         });
         if (url != null) {
@@ -111,6 +153,7 @@ public class PlayerActivity extends Activity {
     private void close() {
         if (done) return;
         done = true;
+        h.removeCallbacksAndMessages(null);
         Intent r = new Intent();
         if (player != null) {
             long d = player.getDuration();
