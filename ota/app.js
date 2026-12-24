@@ -1,7 +1,7 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.1.3',
+  version: '3.1.4',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',
@@ -2234,7 +2234,7 @@ HL.app = {
     var u = HL.app.upd || {};
     var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' فيه نسخة جديدة ' + HL.esc(u.name || '') + '</div>' +
       '<div class="mtext upd-t">' + (u.notes ? HL.esc(u.notes) + '<br>' : '') + 'التحديث ياخذ دقيقة، والحسابات والمفضلة يقعدو زي ما هم.</div>' +
-      '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' حدّث توا</button><button class="btn big f" data-u="later">بعدين</button></div>');
+      '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' حدّث الآن</button><button class="btn big f" data-u="later">بعدين</button></div>');
     HL.app.updM = m;
     m.el.onclick = function (e) {
       var b = e.target.closest('[data-u]'); if (!b) return;
@@ -2252,7 +2252,7 @@ HL.app = {
   },
   updNeedPerm: function () {
     var m = HL.app.updM; if (!m) return;
-    HL.$('.upd-t', m.el).innerHTML = 'أول مرة بس: فعّل <b>السماح</b> للتطبيق يثبّت التحديثات في الشاشة اللي طلعت، وارجع واضغط <b>حدّث توا</b> مرة ثانية.';
+    HL.$('.upd-t', m.el).innerHTML = 'أول مرة بس: فعّل <b>السماح</b> للتطبيق يثبّت التحديثات في الشاشة اللي طلعت، وارجع واضغط <b>حدّث الآن</b> مرة ثانية.';
     HL.$('.mbtns', m.el).style.display = '';
   },
   updFail: function () {
@@ -2336,7 +2336,7 @@ HL.app = {
 HL.ota = {
   base: 'https://hafeedtv.pages.dev/ota/',
   check: function () {
-    if (HL.apk || !window.HL_NEWER) return;
+    if (!window.HL_NEWER) return;
     HL.http(HL.ota.base + 'version.json?t=' + Date.now(), { timeout: 15000 }).then(function (r) {
       if (!r || !r.v || !HL_NEWER(r.v, HL_CONFIG.version)) return;
       var ls = localStorage;
@@ -2355,9 +2355,9 @@ HL.ota = {
     var show = function () {
       var s = HL.screen.top();
       if (!s || s.name === 'player' || HL.modal.top()) { setTimeout(show, 5000); return; }
-      var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' تحديث جديد ' + HL.esc(r.v) + ' جاهز</div>' +
-        '<div class="mtext">' + (r.notes ? HL.esc(r.notes) + '<br>' : '') + 'التحديث تحمّل. يشتغل لما تعاود تفتح التطبيق، ولا اضغط «شغّله توا».</div>' +
-        '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' شغّله توا</button><button class="btn big f" data-u="later">بعدين</button></div>');
+      var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' تحديث جديد ' + HL.esc(r.v) + '</div>' +
+        '<div class="mtext">' + (r.notes ? HL.esc(r.notes) + '<br>' : '') + 'التحديث جاهز. اضغط «حدّث الآن» ويتحدّث التطبيق في ثانية.</div>' +
+        '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' حدّث الآن</button><button class="btn big f" data-u="later">بعدين</button></div>');
       m.el.onclick = function (e) {
         var b = e.target.closest('[data-u]'); if (!b) return;
         HL.modal.close(m);
