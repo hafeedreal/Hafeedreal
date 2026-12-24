@@ -26,6 +26,7 @@ var HL = window.HL = {};
   if (/Android/.test(ua) && navigator.maxTouchPoints > 0 && /Mobile/.test(ua) && !/\bTV\b|AFT|BRAVIA|AndroidTV|GoogleTV|Box|STB|MiTV/i.test(ua) && Math.min(screen.width, screen.height) < 700) h.className += ' touch';
 })();
 HL.isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+HL.apk = /Android/.test(navigator.userAgent) && location.protocol === 'file:';
 
 /* older TV browsers have no flex `gap`: switch on the margin fallbacks in app.css */
 (function () {

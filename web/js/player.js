@@ -82,6 +82,9 @@ HL.screens.player = {
     var ext = (/\.([a-z0-9]{2,4})(\?|$)/i.exec(this.urls[0] || '') || [])[1] || '';
     this.badExt = (HL.isIOS && this.mode !== 'live' && /^(mkv|avi|flv|wmv|divx|xvid)$/i.test(ext)) ? ext.toUpperCase() : '';
     if (this.badExt) { this.ui = this.urls.length - 1; this.fail(); return; }
+    /* Android app: MKV/AVI and other files the web player can't open go to the built-in Android player */
+    this.nativeTried = false;
+    if (HL.apk && this.mode !== 'live' && ext && !/^(mp4|m4v|mov|m3u8|webm|ts)$/i.test(ext)) { this.goNative(); return; }
     this.load();
     this.showOsd(5000);
   },
@@ -116,18 +119,20 @@ HL.screens.player = {
     var me = this;
     setTimeout(function () { me.failing = false; }, 600);
     if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
+    if (HL.apk && this.mode !== 'live' && !this.nativeTried) { this.goNative(); return; }
     this.kill();
     this.busy.style.display = 'none';
     if (HL.isIOS && this.mode !== 'live') {
       var u = this.urls[this.urls.length - 1];
       this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
         (this.badExt ? 'الفيلم هذا نوعه ' + this.badExt + ' والآيفون ما يشغلوش' : 'الفيلم هذا ما اشتغلش في الآيفون') + '</div>' +
-        '<div class="pm-s">شغّله في برنامج VLC (مجاني)، يشغّل كل الأنواع. لو مش عندك VLC نزّله مرة وحدة بس.</div>' +
+        '<div class="pm-s">شغّله في برنامج VLC أو Infuse (الزوز مجانيين في الآب ستور).</div>' +
         '<div class="mbtns"><button class="btn gold f default" data-a="vlc">شغّله في VLC</button>' +
         (this.badExt ? '' : '<button class="btn f" data-a="retry">عاود</button>') +
-        '<button class="btn f" data-a="vlcget">نزّل VLC</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+        '<button class="btn f" data-a="infuse">شغّله في Infuse</button><button class="btn f" data-a="vlcget">نزّل VLC</button><button class="btn f" data-a="back">رجوع</button></div></div>';
       this.msg.style.display = '';
       HL.$('[data-a=vlc]', this.msg).onclick = function () { location.href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(u); };
+      HL.$('[data-a=infuse]', this.msg).onclick = function () { location.href = 'infuse://x-callback-url/play?url=' + encodeURIComponent(u); };
       HL.$('[data-a=vlcget]', this.msg).onclick = function () { location.href = 'https://apps.apple.com/app/id650377962'; };
       var rb = HL.$('[data-a=retry]', this.msg);
       if (rb) rb.onclick = function () { me.ui = 0; me.msg.style.display = 'none'; me.busy.style.display = ''; me.load(); };
@@ -152,15 +157,30 @@ HL.screens.player = {
     if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
   },
-  save: function () {
+  goNative: function () {
+    var me = this, u = this.urls[this.urls.length - 1];
+    this.nativeTried = true;
+    this.kill();
+    this.busy.style.display = 'none';
+    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">الفيلم يفتح في مشغّل الجهاز…</div>' +
+      '<div class="pm-s">الأسهم ◀ ▶ تقدّم وترجّع 10 ثواني، و OK توقف وتكمّل، و رجوع تطلع</div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-a="again">افتحه مرة تانية</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+    this.msg.style.display = '';
+    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(); };
+    HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
+    HL.nav.cur = null; HL.nav.first();
+    location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000);
+  },
+  save: function (cur, dur) {
     var v = this.v, it = this.item; this.saved = Date.now();
-    if (!v.duration || !isFinite(v.duration) || v.currentTime < 15) return;
-    var done = v.currentTime > v.duration * 0.95;
+    if (cur === undefined) { cur = v.currentTime; dur = v.duration; }
+    if (!dur || !isFinite(dur) || cur < 15) return;
+    var done = cur > dur * 0.95;
     if (this.mode === 'vod') {
       if (done) { HL.recent.remove('vod:' + it.id); return; }
-      HL.recent.put({ key: 'vod:' + it.id, k: 'vod', id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', pos: v.currentTime, dur: v.duration });
+      HL.recent.put({ key: 'vod:' + it.id, k: 'vod', id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', pos: cur, dur: dur });
     } else if (this.mode === 'ep') {
-      HL.recent.put({ key: 'ep:' + it.id, k: 'ep', id: it.id, name: it.title, logo: it.img || it.seriesLogo, url: it.url || '', ext: it.ext || '', pos: done ? 0 : v.currentTime, dur: v.duration,
+      HL.recent.put({ key: 'ep:' + it.id, k: 'ep', id: it.id, name: it.title, logo: it.img || it.seriesLogo, url: it.url || '', ext: it.ext || '', pos: done ? 0 : cur, dur: dur,
         seriesId: it.seriesId, seriesName: it.seriesName, seriesLogo: it.seriesLogo, season: it.season, num: it.num, done: done });
     }
   },
@@ -298,5 +318,15 @@ HL.screens.player = {
     clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT);
     this.kill();
     if (this.params.onClose) this.params.onClose();
+  }
+};
+
+/* called by the Android app when its built-in player closes (position and length in milliseconds) */
+HL.player = {
+  nativeDone: function (pos, dur) {
+    var s = HL.screen.top();
+    if (!s || s.name !== 'player') return;
+    try { s.save(pos / 1000, dur / 1000); } catch (e) { }
+    HL.screen.back();
   }
 };
