@@ -1,7 +1,7 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.1.5',
+  version: '3.1.6',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',
@@ -1024,7 +1024,7 @@ HL.screens.player = {
     var show = function (text, sub) {
       me.busy.style.display = 'none';
       me.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + text + '</div>' + (sub ? '<div class="pm-s">' + sub + '</div>' : '') +
-        '<div class="mbtns"><button class="btn gold f default" data-a="now">عاود الحين</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+        '<div class="mbtns"><button class="btn gold f default" data-a="now">عاود الآن</button><button class="btn f" data-a="back">رجوع</button></div></div>';
       me.msg.style.display = '';
       HL.$('[data-a=now]', me.msg).onclick = function () { clearTimeout(me.rcT); me.go(); };
       HL.$('[data-a=back]', me.msg).onclick = function () { HL.screen.back(); };
@@ -1096,7 +1096,7 @@ HL.screens.player = {
     }
     this.connChecked = false;
     this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
-      (this.mode === 'live' ? 'القناة هذي ما تشتغلش الحين' : 'الفيديو هذا ما اشتغلش') + '</div>' +
+      (this.mode === 'live' ? 'القناة هذي ما تشتغلش الآن' : 'الفيديو هذا ما اشتغلش') + '</div>' +
       '<div class="pm-s">ممكن السيرفر واقف أو الاشتراك وصل لعدد الأجهزة المسموح' + (this.mode === 'live' ? ' — جرّب قناة تانية بالأسهم ▲▼' : '') + '</div>' +
       '<div class="mbtns"><button class="btn gold f default" data-a="retry">عاود</button><button class="btn f" data-a="back">رجوع</button></div></div>';
     this.msg.style.display = '';
