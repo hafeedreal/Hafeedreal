@@ -78,6 +78,10 @@ HL.screens.player = {
       var me = this;
       HL.api.epg(item).then(function (e) { if (me.item === item) { me.epg = e; if (me.osdOn) me.drawOsd(); } });
     }
+    /* iPhone can't play MKV/AVI files at all: go straight to the "open in VLC" message */
+    var ext = (/\.([a-z0-9]{2,4})(\?|$)/i.exec(this.urls[0] || '') || [])[1] || '';
+    this.badExt = (HL.isIOS && this.mode !== 'live' && /^(mkv|avi|flv|wmv|divx|xvid)$/i.test(ext)) ? ext.toUpperCase() : '';
+    if (this.badExt) { this.ui = this.urls.length - 1; this.fail(); return; }
     this.load();
     this.showOsd(5000);
   },
@@ -114,6 +118,23 @@ HL.screens.player = {
     if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
     this.kill();
     this.busy.style.display = 'none';
+    if (HL.isIOS && this.mode !== 'live') {
+      var u = this.urls[this.urls.length - 1];
+      this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
+        (this.badExt ? 'الفيلم هذا نوعه ' + this.badExt + ' والآيفون ما يشغلوش' : 'الفيلم هذا ما اشتغلش في الآيفون') + '</div>' +
+        '<div class="pm-s">شغّله في برنامج VLC (مجاني)، يشغّل كل الأنواع. لو مش عندك VLC نزّله مرة وحدة بس.</div>' +
+        '<div class="mbtns"><button class="btn gold f default" data-a="vlc">شغّله في VLC</button>' +
+        (this.badExt ? '' : '<button class="btn f" data-a="retry">عاود</button>') +
+        '<button class="btn f" data-a="vlcget">نزّل VLC</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+      this.msg.style.display = '';
+      HL.$('[data-a=vlc]', this.msg).onclick = function () { location.href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(u); };
+      HL.$('[data-a=vlcget]', this.msg).onclick = function () { location.href = 'https://apps.apple.com/app/id650377962'; };
+      var rb = HL.$('[data-a=retry]', this.msg);
+      if (rb) rb.onclick = function () { me.ui = 0; me.msg.style.display = 'none'; me.busy.style.display = ''; me.load(); };
+      HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
+      HL.nav.cur = null; HL.nav.first();
+      return;
+    }
     this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
       (this.mode === 'live' ? 'القناة هذي ما تشتغلش الحين' : 'الفيديو هذا ما اشتغلش') + '</div>' +
       '<div class="pm-s">ممكن السيرفر واقف أو الاشتراك وصل لعدد الأجهزة المسموح' + (this.mode === 'live' ? ' — جرّب قناة تانية بالأسهم ▲▼' : '') + '</div>' +

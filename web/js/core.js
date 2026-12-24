@@ -21,8 +21,11 @@ var HL = window.HL = {};
   if (!/\btv\b/.test(h.className) || /iPhone|iPad|iPod/.test(navigator.userAgent)) {
     if (('ontouchstart' in window) || navigator.maxTouchPoints > 0) h.className += ' touch';
   }
-  if (/Android/.test(navigator.userAgent) && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && Math.min(screen.width, screen.height) < 700) h.className += ' touch';
+  /* Android phones only: TV boxes and receivers have no touch screen (maxTouchPoints 0) and no "Mobile" in their name */
+  var ua = navigator.userAgent;
+  if (/Android/.test(ua) && navigator.maxTouchPoints > 0 && /Mobile/.test(ua) && !/\bTV\b|AFT|BRAVIA|AndroidTV|GoogleTV|Box|STB|MiTV/i.test(ua) && Math.min(screen.width, screen.height) < 700) h.className += ' touch';
 })();
+HL.isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 /* older TV browsers have no flex `gap`: switch on the margin fallbacks in app.css */
 (function () {
