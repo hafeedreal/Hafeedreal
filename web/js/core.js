@@ -27,6 +27,7 @@ var HL = window.HL = {};
 })();
 HL.isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 HL.apk = /Android/.test(navigator.userAgent) && location.protocol === 'file:';
+HL.nativePlayer = function () { return HL.apk || !!(HL.isIOS && window.webkit && webkit.messageHandlers && webkit.messageHandlers.hlplay); };
 
 /* older TV browsers have no flex `gap`: switch on the margin fallbacks in app.css */
 (function () {

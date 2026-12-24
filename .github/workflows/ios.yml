@@ -14,19 +14,53 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get the VLC engine (MobileVLCKit)
+        run: |
+          set -e
+          curl -sL https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/f/9/0/MobileVLCKit/3.6.0/MobileVLCKit.podspec.json -o spec.json
+          URL=$(python3 -c "import json;print(json.load(open('spec.json'))['source']['http'])")
+          echo "source: $URL"
+          python3 -c "import json;d=json.load(open('spec.json'));print({k:d.get(k) for k in ('vendored_frameworks','frameworks','libraries','ios')})"
+          curl -sL "$URL" -o vlc.tar.xz
+          mkdir -p vlc && tar -xf vlc.tar.xz -C vlc
+          XCF=$(find vlc -maxdepth 4 -name "MobileVLCKit.xcframework" | head -1)
+          echo "xcframework: $XCF"; ls "$XCF"
+          SLICE=$(find "$XCF" -mindepth 1 -maxdepth 1 -type d -name "ios-arm64*" ! -name "*simulator*" | head -1)
+          echo "slice: $SLICE"
+          FW="$SLICE/MobileVLCKit.framework"
+          ls "$FW"; ls "$FW/Headers" | head -40
+          file "$FW/MobileVLCKit"
+          if [ ! -f "$FW/Modules/module.modulemap" ]; then
+            mkdir -p "$FW/Modules"
+            printf 'framework module MobileVLCKit {\n  umbrella header "MobileVLCKit.h"\n  export *\n  module * { export * }\n}\n' > "$FW/Modules/module.modulemap"
+          fi
+          cat "$FW/Modules/module.modulemap"
+          echo "SLICE=$SLICE" >> $GITHUB_ENV
       - name: Build unsigned IPA
         run: |
           set -e
           APP=build/Payload/HafeedLwila.app
           mkdir -p "$APP"
-          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -O ios/App.swift -o "$APP/HafeedLwila"
+          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios14.0 -O \
+            -F "$SLICE" -framework MobileVLCKit \
+            -Xlinker -ObjC -Xlinker -dead_strip \
+            -lc++ -lbz2 -liconv -lz -lxml2 \
+            -framework QuartzCore -framework CoreText -framework AVFoundation -framework Security -framework CFNetwork \
+            -framework AudioToolbox -framework OpenGLES -framework CoreGraphics -framework VideoToolbox -framework CoreMedia \
+            -framework CoreVideo -framework UIKit -framework Foundation -framework Network -framework MediaPlayer -framework CoreFoundation \
+            ios/App.swift ios/Player.swift ios/Relay.swift -o "$APP/HafeedLwila"
+          if file "$SLICE/MobileVLCKit.framework/MobileVLCKit" | grep -q dynamically; then
+            mkdir -p "$APP/Frameworks" && cp -R "$SLICE/MobileVLCKit.framework" "$APP/Frameworks/"
+            install_name_tool -add_rpath @executable_path/Frameworks "$APP/HafeedLwila"
+          fi
+          strip -x "$APP/HafeedLwila" || true
           cp ios/Info.plist "$APP/Info.plist"
           plutil -lint "$APP/Info.plist"
           plutil -convert binary1 "$APP/Info.plist"
           cp ios/icons/*.png "$APP/"
           cp -R web "$APP/web"
           printf 'APPL????' > "$APP/PkgInfo"
-          file "$APP/HafeedLwila"
+          file "$APP/HafeedLwila"; ls -la "$APP/HafeedLwila"
           cd build && zip -qry ../HafeedLwila.ipa Payload && cd ..
           ls -la HafeedLwila.ipa
       - uses: actions/upload-artifact@v4

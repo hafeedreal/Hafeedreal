@@ -80,12 +80,12 @@ HL.screens.player = {
     }
     /* iPhone can't play MKV/AVI files at all: go straight to the "open in VLC" message */
     var ext = (/\.([a-z0-9]{2,4})(\?|$)/i.exec(this.urls[0] || '') || [])[1] || '';
-    this.badExt = (HL.isIOS && this.mode !== 'live' && /^(mkv|avi|flv|wmv|divx|xvid)$/i.test(ext)) ? ext.toUpperCase() : '';
+    this.badExt = (HL.isIOS && !HL.nativePlayer() && this.mode !== 'live' && /^(mkv|avi|flv|wmv|divx|xvid)$/i.test(ext)) ? ext.toUpperCase() : '';
     if (this.badExt) { this.ui = this.urls.length - 1; this.fail(); return; }
     /* Android app: MKV/AVI and other files the web player can't open go to the built-in Android player */
     this.nativeTried = false;
-    /* Android app: movies and episodes play in the app's own full player (all file and sound types) */
-    if (HL.apk && this.mode !== 'live') { this.goNative(); return; }
+    /* Android and iPhone apps: movies and episodes play in the app's own full player (all file and sound types) */
+    if (HL.nativePlayer() && this.mode !== 'live') { this.goNative(); return; }
     this.load();
     this.showOsd(5000);
   },
@@ -120,10 +120,10 @@ HL.screens.player = {
     var me = this;
     setTimeout(function () { me.failing = false; }, 600);
     if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
-    if (HL.apk && this.mode !== 'live' && !this.nativeTried) { this.goNative(); return; }
+    if (HL.nativePlayer() && this.mode !== 'live' && !this.nativeTried) { this.goNative(); return; }
     this.kill();
     this.busy.style.display = 'none';
-    if (HL.isIOS && this.mode !== 'live') {
+    if (HL.isIOS && !HL.nativePlayer() && this.mode !== 'live') {
       var u = this.urls[this.urls.length - 1];
       this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
         (this.badExt ? 'الفيلم هذا نوعه ' + this.badExt + ' والآيفون ما يشغلوش' : 'الفيلم هذا ما اشتغلش في الآيفون') + '</div>' +
@@ -164,13 +164,15 @@ HL.screens.player = {
     this.kill();
     this.busy.style.display = 'none';
     this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + HL.esc(this.item.name || this.item.title || '') + '</div>' +
-      '<div class="pm-s">◀ ▶ تقدّم وترجّع 10 ثواني • OK توقف وتكمّل • رجوع تطلع</div>' +
+      (HL.apk ? '<div class="pm-s">◀ ▶ تقدّم وترجّع 10 ثواني • OK توقف وتكمّل • رجوع تطلع</div>' : '') +
       '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' شغّل</button><button class="btn f" data-a="back">رجوع</button></div></div>';
     this.msg.style.display = '';
     HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(); };
     HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
     HL.nav.cur = null; HL.nav.first();
-    location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000) + '&t=' + encodeURIComponent(this.item.name || this.item.title || '');
+    var ms = Math.floor((this.resumeAt || 0) * 1000), t = this.item.name || this.item.title || '';
+    if (HL.isIOS) { try { webkit.messageHandlers.hlplay.postMessage({ u: u, p: ms, t: t }); } catch (e) { } return; }
+    location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + ms + '&t=' + encodeURIComponent(t);
   },
   save: function (cur, dur) {
     var v = this.v, it = this.item; this.saved = Date.now();

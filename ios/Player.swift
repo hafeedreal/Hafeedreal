@@ -1,0 +1,255 @@
+// Hafeed Lwila — full-screen movie player for iPhone/iPad, built on the VLC engine (plays MKV, AVI, Dolby, DTS, TrueHD, subtitles).
+import UIKit
+import MobileVLCKit
+
+class PlayerVC: UIViewController {
+    var source = ""
+    var startMs = 0
+    var titleText = ""
+    var onClose: ((Int, Int) -> Void)?
+
+    private let mp = VLCMediaPlayer()
+    private let video = UIView()
+    private let overlay = UIView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let playBtn = UIButton(type: .system)
+    private let slider = UISlider()
+    private let curLbl = UILabel()
+    private let durLbl = UILabel()
+    private let msgLbl = UILabel()
+    private var timer: Timer?
+    private var hideAt = Date()
+    private var dragging = false
+    private var closed = false
+    private var lastMs = 0
+    private var lenMs = 0
+    private let gold = UIColor(red: 0.95, green: 0.73, blue: 0.2, alpha: 1)
+
+    override var prefersStatusBarHidden: Bool { true }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .landscapeRight }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        video.backgroundColor = .black
+        video.frame = view.bounds
+        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(video)
+
+        spinner.color = gold
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(spinner)
+        spinner.startAnimating()
+
+        msgLbl.textColor = .white
+        msgLbl.font = .boldSystemFont(ofSize: 18)
+        msgLbl.textAlignment = .center
+        msgLbl.numberOfLines = 0
+        msgLbl.isHidden = true
+        msgLbl.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(msgLbl)
+
+        buildOverlay()
+        NSLayoutConstraint.activate([
+            spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            msgLbl.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            msgLbl.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: 60),
+            msgLbl.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.8)
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        view.addGestureRecognizer(tap)
+
+        mp.drawable = video
+        let url = Relay.shared.url(for: source) ?? URL(string: source)
+        if let u = url {
+            let m = VLCMedia(url: u)
+            m.addOption(":network-caching=4000")
+            m.addOption(":http-reconnect")
+            if startMs > 0 { m.addOption(":start-time=\(Double(startMs) / 1000.0)") }
+            mp.media = m
+            mp.play()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+        showOverlay()
+    }
+
+    private func button(_ title: String, size: CGFloat, action: Selector) -> UIButton {
+        let b = UIButton(type: .system)
+        b.setTitle(title, for: .normal)
+        b.titleLabel?.font = .boldSystemFont(ofSize: size)
+        b.tintColor = .white
+        b.setTitleColor(.white, for: .normal)
+        b.addTarget(self, action: action, for: .touchUpInside)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        return b
+    }
+
+    private func buildOverlay() {
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.backgroundColor = UIColor(white: 0, alpha: 0.45)
+        view.addSubview(overlay)
+
+        let close = button("✕", size: 26, action: #selector(closeTapped))
+        let title = UILabel()
+        title.text = titleText
+        title.textColor = .white
+        title.font = .boldSystemFont(ofSize: 18)
+        title.textAlignment = .right
+        title.translatesAutoresizingMaskIntoConstraints = false
+        let back = button("⟲ 10", size: 22, action: #selector(back10))
+        let fwd = button("10 ⟳", size: 22, action: #selector(fwd10))
+        playBtn.setTitle("❚❚", for: .normal)
+        playBtn.titleLabel?.font = .boldSystemFont(ofSize: 34)
+        playBtn.setTitleColor(.black, for: .normal)
+        playBtn.backgroundColor = gold
+        playBtn.layer.cornerRadius = 36
+        playBtn.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
+        playBtn.translatesAutoresizingMaskIntoConstraints = false
+        let tracks = button("الصوت والترجمة", size: 15, action: #selector(showTracks))
+        tracks.layer.borderColor = UIColor(white: 1, alpha: 0.5).cgColor
+        tracks.layer.borderWidth = 1
+        tracks.layer.cornerRadius = 16
+        tracks.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+
+        slider.minimumTrackTintColor = gold
+        slider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.3)
+        slider.thumbTintColor = gold
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.addTarget(self, action: #selector(sliderDown), for: .touchDown)
+        slider.addTarget(self, action: #selector(sliderMove), for: .valueChanged)
+        slider.addTarget(self, action: #selector(sliderUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        for l in [curLbl, durLbl] {
+            l.textColor = .white
+            l.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
+            l.text = "0:00"
+            l.translatesAutoresizingMaskIntoConstraints = false
+        }
+        [close, title, back, fwd, playBtn, tracks, slider, curLbl, durLbl].forEach { overlay.addSubview($0) }
+        let g = overlay.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            close.topAnchor.constraint(equalTo: g.topAnchor, constant: 10),
+            close.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            close.widthAnchor.constraint(equalToConstant: 48), close.heightAnchor.constraint(equalToConstant: 48),
+            title.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+            title.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
+            title.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 16),
+            playBtn.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+            playBtn.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            playBtn.widthAnchor.constraint(equalToConstant: 72), playBtn.heightAnchor.constraint(equalToConstant: 72),
+            back.centerYAnchor.constraint(equalTo: playBtn.centerYAnchor),
+            back.trailingAnchor.constraint(equalTo: playBtn.leadingAnchor, constant: -50),
+            fwd.centerYAnchor.constraint(equalTo: playBtn.centerYAnchor),
+            fwd.leadingAnchor.constraint(equalTo: playBtn.trailingAnchor, constant: 50),
+            curLbl.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
+            curLbl.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -18),
+            durLbl.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
+            durLbl.centerYAnchor.constraint(equalTo: curLbl.centerYAnchor),
+            slider.leadingAnchor.constraint(equalTo: curLbl.trailingAnchor, constant: 12),
+            slider.trailingAnchor.constraint(equalTo: durLbl.leadingAnchor, constant: -12),
+            slider.centerYAnchor.constraint(equalTo: curLbl.centerYAnchor),
+            tracks.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -14),
+            tracks.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20)
+        ])
+    }
+
+    private func fmt(_ ms: Int) -> String {
+        let s = max(0, ms / 1000), h = s / 3600, m = (s % 3600) / 60, ss = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, ss) : String(format: "%d:%02d", m, ss)
+    }
+
+    private func tick() {
+        let st = mp.state
+        let t = Int(mp.time.intValue)
+        if t > 0 { lastMs = t }
+        if let len = mp.media?.length.intValue, len > 0 { lenMs = Int(len) }
+        let busy = st == .opening || st == .buffering && !mp.isPlaying
+        if mp.isPlaying || st == .paused { spinner.stopAnimating() } else if busy { spinner.startAnimating() }
+        if st == .error {
+            spinner.stopAnimating()
+            msgLbl.text = "الفيلم ما اشتغلش — ممكن السيرفر واقف، جرّب مرة تانية"
+            msgLbl.isHidden = false
+        }
+        if st == .ended { closeTapped(); return }
+        playBtn.setTitle(mp.isPlaying ? "❚❚" : "▶", for: .normal)
+        if !dragging {
+            curLbl.text = fmt(lastMs)
+            durLbl.text = fmt(lenMs)
+            slider.value = lenMs > 0 ? Float(lastMs) / Float(lenMs) : 0
+        }
+        if !overlay.isHidden && !dragging && mp.isPlaying && Date() > hideAt {
+            UIView.animate(withDuration: 0.25, animations: { self.overlay.alpha = 0 }) { _ in if self.overlay.alpha == 0 { self.overlay.isHidden = true } }
+        }
+    }
+
+    private func showOverlay() {
+        overlay.isHidden = false
+        overlay.alpha = 1
+        hideAt = Date().addingTimeInterval(4)
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        if overlay.isHidden { showOverlay() } else {
+            let p = g.location(in: overlay)
+            if overlay.hitTest(p, with: nil) === overlay { overlay.isHidden = true }
+        }
+    }
+
+    @objc private func togglePlay() {
+        if mp.isPlaying { mp.pause() } else { mp.play() }
+        showOverlay()
+    }
+    @objc private func back10() { seek(to: lastMs - 10000) }
+    @objc private func fwd10() { seek(to: lastMs + 10000) }
+
+    private func seek(to ms: Int) {
+        var v = max(0, ms)
+        if lenMs > 0 { v = min(v, lenMs - 1000) }
+        mp.time = VLCTime(int: Int32(v))
+        lastMs = v
+        showOverlay()
+    }
+
+    @objc private func sliderDown() { dragging = true; showOverlay() }
+    @objc private func sliderMove() {
+        curLbl.text = fmt(Int(Float(lenMs) * slider.value))
+        hideAt = Date().addingTimeInterval(4)
+    }
+    @objc private func sliderUp() {
+        dragging = false
+        if lenMs > 0 { seek(to: Int(Float(lenMs) * slider.value)) }
+    }
+
+    @objc private func showTracks() {
+        let a = UIAlertController(title: "الصوت والترجمة", message: nil, preferredStyle: .actionSheet)
+        let an = (mp.audioTrackNames as? [String]) ?? [], ai = (mp.audioTrackIndexes as? [NSNumber]) ?? []
+        for (i, n) in an.enumerated() where i < ai.count {
+            let idx = ai[i].int32Value
+            if idx < 0 { continue }
+            a.addAction(UIAlertAction(title: "🔊 " + n + (idx == mp.currentAudioTrackIndex ? " ✓" : ""), style: .default) { _ in self.mp.currentAudioTrackIndex = idx })
+        }
+        let sn = (mp.videoSubTitlesNames as? [String]) ?? [], si = (mp.videoSubTitlesIndexes as? [NSNumber]) ?? []
+        for (i, n) in sn.enumerated() where i < si.count {
+            let idx = si[i].int32Value
+            let name = idx < 0 ? "بلا ترجمة" : n
+            a.addAction(UIAlertAction(title: "💬 " + name + (idx == mp.currentVideoSubTitleIndex ? " ✓" : ""), style: .default) { _ in self.mp.currentVideoSubTitleIndex = idx })
+        }
+        a.addAction(UIAlertAction(title: "رجوع", style: .cancel, handler: nil))
+        if let pop = a.popoverPresentationController { pop.sourceView = view; pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 60, width: 1, height: 1) }
+        present(a, animated: true)
+        showOverlay()
+    }
+
+    @objc private func closeTapped() {
+        if closed { return }
+        closed = true
+        timer?.invalidate()
+        let pos = lastMs, dur = lenMs
+        mp.stop()
+        Relay.shared.stopAll()
+        dismiss(animated: true) { self.onClose?(pos, dur) }
+    }
+}

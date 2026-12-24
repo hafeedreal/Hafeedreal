@@ -24,6 +24,7 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
         cfg.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
         cfg.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
         cfg.userContentController.add(self, name: "hlnet")
+        cfg.userContentController.add(self, name: "hlplay")
         web = WKWebView(frame: .zero, configuration: cfg)
         web.isOpaque = false
         web.backgroundColor = .black
@@ -42,6 +43,21 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
             web.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
         }
         UIApplication.shared.isIdleTimerDisabled = true
+        Relay.shared.start()
+    }
+
+    // movies open in the app's own player (VLC engine inside the app: MKV, Dolby, DTS...)
+    func openPlayer(_ d: [String: Any]) {
+        guard let us = d["u"] as? String, !us.isEmpty else { return }
+        let vc = PlayerVC()
+        vc.source = us
+        vc.startMs = (d["p"] as? NSNumber)?.intValue ?? 0
+        vc.titleText = (d["t"] as? String) ?? ""
+        vc.onClose = { [weak self] pos, dur in
+            self?.web.evaluateJavaScript("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(\(pos),\(dur))", completionHandler: nil)
+        }
+        vc.modalPresentationStyle = .fullScreen
+        present(vc, animated: true)
     }
 
     override var prefersStatusBarHidden: Bool { true }
@@ -50,6 +66,7 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
 
     // network requests from the page go through the app (no browser limits on IPTV servers)
     func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "hlplay" { if let d = message.body as? [String: Any] { openPlayer(d) }; return }
         guard let d = message.body as? [String: Any], let id = d["id"] as? String,
               let us = d["url"] as? String, let url = URL(string: us) else { return }
         var req = URLRequest(url: url)
