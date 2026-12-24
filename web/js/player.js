@@ -22,15 +22,38 @@ HL.screens.player = {
   },
   bind: function () {
     var v = this.v, me = this;
-    /* phones: tap shows the controls, a second tap pauses / plays, tap on the bar seeks */
+    /* phones: drag the bar to move forward / back, buttons for 10 seconds, tap to show controls / pause */
+    var drag = false;
+    function frac(x) { var z = HL.$('.pscrub .pbar', me.osd); if (!z) return null; var r = z.getBoundingClientRect(); return r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) : null; }
+    function startDrag(x) {
+      if (me.mode === 'live' || !v.duration || !isFinite(v.duration)) return false;
+      drag = true; clearTimeout(me.osdT); clearTimeout(me.seekT); me.el.classList.add('scrubbing'); moveDrag(x); return true;
+    }
+    function moveDrag(x) { var f = frac(x); if (f == null) return; me.seekTo = f * v.duration; me.drawProgress(); }
+    function endDrag() {
+      if (!drag) return; drag = false; me.el.classList.remove('scrubbing');
+      try { v.currentTime = Math.max(0, Math.min(v.duration - 1, me.seekTo)); } catch (er) { }
+      me.seekTo = null; me.drawProgress();
+      clearTimeout(me.osdT); me.osdT = setTimeout(function () { if (!me.v.paused) me.hideOsd(); }, 4000);
+    }
+    var opt = { passive: false };
+    this.el.addEventListener('touchstart', function (e) { if (e.target.closest && e.target.closest('.pscrub') && startDrag(e.touches[0].clientX)) e.preventDefault(); }, opt);
+    this.el.addEventListener('touchmove', function (e) { if (drag) { moveDrag(e.touches[0].clientX); e.preventDefault(); } }, opt);
+    this.el.addEventListener('touchend', function (e) { if (drag) { endDrag(); e.preventDefault(); } }, opt);
+    this.el.addEventListener('touchcancel', function () { endDrag(); });
+    this.el.addEventListener('mousedown', function (e) { if (e.target.closest && e.target.closest('.pscrub') && startDrag(e.clientX)) e.preventDefault(); });
+    this._mm = function (e) { if (drag) moveDrag(e.clientX); };
+    this._mu = function () { if (drag) { endDrag(); me.noClick = Date.now(); } };
+    document.addEventListener('mousemove', this._mm); document.addEventListener('mouseup', this._mu);
     this.el.addEventListener('click', function (e) {
-      if (e.target.closest('.btn')) return;
-      var bar = e.target.closest('.pbar.big');
-      if (bar && me.mode !== 'live' && v.duration) {
-        var r = bar.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-        if (getComputedStyle(bar).direction === 'rtl') x = 1 - x;
-        v.currentTime = Math.max(0, Math.min(v.duration - 1, x * v.duration)); me.showOsd(4000); return;
+      if (me.noClick && Date.now() - me.noClick < 400) return;
+      var tb = e.target.closest('.tbtn');
+      if (tb) {
+        var t = tb.getAttribute('data-t');
+        if (t === 'pp') me.toggle(); else if (t === 'next') me.onKey('up'); else { me.seek(+t); }
+        return;
       }
+      if (e.target.closest('.btn') || e.target.closest('.pscrub')) return;
       if (!me.osdOn) { me.showOsd(5000); return; }
       if (me.mode === 'live') me.hideOsd(); else me.toggle();
     });
@@ -160,7 +183,9 @@ HL.screens.player = {
       h = '<div class="o-row">' + HL.img(this.mode === 'ep' ? (it.seriesLogo || it.img) : it.logo, 'o-poster', title) +
         '<div class="o-main">' + (sub ? '<div class="o-sub">' + HL.esc(sub) + '</div>' : '') +
         '<div class="o-title">' + HL.esc(title) + '</div>' +
-        '<div class="o-time"><span class="t-cur">0:00</span><div class="pbar big"><i class="pfill"></i><i class="pbuf"></i></div><span class="t-dur">0:00</span></div>' +
+        '<div class="o-time"><span class="t-cur">0:00</span><div class="pscrub"><div class="pbar big"><i class="pfill"></i><i class="pbuf"></i></div><i class="pknob"><b class="pbub">0:00</b></i></div><span class="t-dur">0:00</span></div>' +
+        '<div class="tctl"><button class="tbtn" data-t="-10">⟲ 10</button><button class="tbtn play" data-t="pp">' + (this.v.paused ? '▶' : '❚❚') + '</button><button class="tbtn" data-t="10">10 ⟳</button>' +
+        (this.mode === 'ep' && this.params.episodes ? '<button class="tbtn" data-t="next">الحلقة الجاية ⏭</button>' : '') + '</div>' +
         '<div class="o-keys"><span>OK تشغيل/إيقاف</span><span>◀ ▶ تقديم وترجيع</span>' + (this.mode === 'ep' ? '<span>▲ الحلقة الجاية</span>' : '') + '</div></div>' +
         '<div class="o-state">' + (this.v.paused ? '❚❚' : '') + '</div></div>';
     }
@@ -179,6 +204,9 @@ HL.screens.player = {
     f.style.width = (d ? c / d * 100 : 0) + '%';
     var b = HL.$('.pbuf', this.osd);
     try { if (b && d && v.buffered.length) b.style.width = (v.buffered.end(v.buffered.length - 1) / d * 100) + '%'; } catch (er) { }
+    var kn = HL.$('.pknob', this.osd);
+    if (kn) { kn.style.left = (d ? Math.min(100, c / d * 100) : 0) + '%'; kn.firstChild.textContent = HL.fmtTime(c); }
+    var pb = HL.$('.tbtn.play', this.osd); if (pb) pb.textContent = v.paused ? '▶' : '❚❚';
     HL.$('.t-cur', this.osd).textContent = HL.fmtTime(c);
     HL.$('.t-dur', this.osd).textContent = d && isFinite(d) ? HL.fmtTime(d) : '--:--';
     var st = HL.$('.o-state', this.osd); if (st) st.textContent = v.paused ? '❚❚' : '';
@@ -244,6 +272,7 @@ HL.screens.player = {
   destroy: function () {
     if (this.dead) return;
     this.dead = true;
+    if (this._mm) { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); }
     if (this.mode !== 'live') this.save();
     clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT);
     this.kill();
