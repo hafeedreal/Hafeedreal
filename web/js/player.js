@@ -1,0 +1,281 @@
+/* Hafeed Lwila IPTV — full screen player */
+HL.screens.player = {
+  render: function () {
+    var p = this.params, me = this;
+    this.el.innerHTML =
+      '<video id="vid" playsinline></video>' +
+      '<div class="pbusy"><div class="spin big"></div></div>' +
+      '<div class="pmsg"></div>' +
+      '<div class="ptop"><div class="pclock"></div></div>' +
+      '<div class="pnum"></div>' +
+      '<div class="osd"></div>';
+    this.v = HL.$('#vid', this.el);
+    this.osd = HL.$('.osd', this.el);
+    this.busy = HL.$('.pbusy', this.el);
+    this.msg = HL.$('.pmsg', this.el);
+    this.index = p.index || 0;
+    this.list = p.list || [p.item];
+    this.bind();
+    this.start(p.item, p.resume);
+    this.clockT = setInterval(function () { HL.$('.pclock', me.el).textContent = HL.clock(); me.tick(); }, 1000);
+    HL.$('.pclock', me.el).textContent = HL.clock();
+  },
+  bind: function () {
+    var v = this.v, me = this;
+    /* phones: drag the bar to move forward / back, buttons for 10 seconds, tap to show controls / pause */
+    var drag = false;
+    function frac(x) { var z = HL.$('.pscrub .pbar', me.osd); if (!z) return null; var r = z.getBoundingClientRect(); return r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) : null; }
+    function startDrag(x) {
+      if (me.mode === 'live' || !v.duration || !isFinite(v.duration)) return false;
+      drag = true; clearTimeout(me.osdT); clearTimeout(me.seekT); me.el.classList.add('scrubbing'); moveDrag(x); return true;
+    }
+    function moveDrag(x) { var f = frac(x); if (f == null) return; me.seekTo = f * v.duration; me.drawProgress(); }
+    function endDrag() {
+      if (!drag) return; drag = false; me.el.classList.remove('scrubbing');
+      try { v.currentTime = Math.max(0, Math.min(v.duration - 1, me.seekTo)); } catch (er) { }
+      me.seekTo = null; me.drawProgress();
+      clearTimeout(me.osdT); me.osdT = setTimeout(function () { if (!me.v.paused) me.hideOsd(); }, 4000);
+    }
+    var opt = { passive: false };
+    this.el.addEventListener('touchstart', function (e) { if (e.target.closest && e.target.closest('.pscrub') && startDrag(e.touches[0].clientX)) e.preventDefault(); }, opt);
+    this.el.addEventListener('touchmove', function (e) { if (drag) { moveDrag(e.touches[0].clientX); e.preventDefault(); } }, opt);
+    this.el.addEventListener('touchend', function (e) { if (drag) { endDrag(); e.preventDefault(); } }, opt);
+    this.el.addEventListener('touchcancel', function () { endDrag(); });
+    this.el.addEventListener('mousedown', function (e) { if (e.target.closest && e.target.closest('.pscrub') && startDrag(e.clientX)) e.preventDefault(); });
+    this._mm = function (e) { if (drag) moveDrag(e.clientX); };
+    this._mu = function () { if (drag) { endDrag(); me.noClick = Date.now(); } };
+    document.addEventListener('mousemove', this._mm); document.addEventListener('mouseup', this._mu);
+    this.el.addEventListener('click', function (e) {
+      if (me.noClick && Date.now() - me.noClick < 400) return;
+      var tb = e.target.closest('.tbtn');
+      if (tb) {
+        var t = tb.getAttribute('data-t');
+        if (t === 'pp') me.toggle(); else if (t === 'next') me.onKey('up'); else { me.seek(+t); }
+        return;
+      }
+      if (e.target.closest('.btn') || e.target.closest('.pscrub')) return;
+      if (!me.osdOn) { me.showOsd(5000); return; }
+      if (me.mode === 'live') me.hideOsd(); else me.toggle();
+    });
+    v.addEventListener('playing', function () { me.busy.style.display = 'none'; me.msg.style.display = 'none'; me.lastT = Date.now(); });
+    v.addEventListener('waiting', function () { me.busy.style.display = ''; });
+    v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (me.osdOn) me.drawProgress(); });
+    v.addEventListener('error', function () { me.fail(); });
+    v.addEventListener('ended', function () { me.ended(); });
+    v.addEventListener('loadedmetadata', function () {
+      if (me.resumeAt && v.duration && me.resumeAt < v.duration - 20) { try { v.currentTime = me.resumeAt; } catch (e) { } }
+      me.resumeAt = 0;
+    });
+  },
+  start: function (item, resume) {
+    this.item = item; this.mode = item.k === 'live' ? 'live' : (item.k === 'ep' ? 'ep' : 'vod');
+    this.urls = this.mode === 'live' ? HL.api.liveUrls(item) : (this.mode === 'ep' ? HL.api.epUrls(item) : HL.api.vodUrls(item));
+    this.ui = 0; this.resumeAt = resume || 0; this.epg = [];
+    this.busy.style.display = ''; this.msg.style.display = 'none';
+    if (this.mode === 'live') {
+      HL.store.set('lastLive_' + HL.api.acc().id, { id: item.id, cat: item.cat });
+      HL.recent.put({ key: 'live:' + item.id, k: 'live', id: item.id, name: item.name, logo: item.logo, url: item.url || '', num: item.num, cat: item.cat });
+      var me = this;
+      HL.api.epg(item).then(function (e) { if (me.item === item) { me.epg = e; if (me.osdOn) me.drawOsd(); } });
+    }
+    this.load();
+    this.showOsd(5000);
+  },
+  load: function () {
+    var url = this.urls[this.ui], v = this.v, me = this;
+    this.kill();
+    this.lastT = Date.now(); this.started = Date.now();
+    var isHls = /m3u8/i.test(url);
+    var native = v.canPlayType('application/vnd.apple.mpegurl');
+    var tv = /Web0S|webOS|Tizen|SMART-TV|SmartTV/i.test(navigator.userAgent);
+    if (isHls && window.Hls && Hls.isSupported() && !(tv && native)) {
+      var h = this.hls = new Hls({ maxBufferLength: 30, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, startPosition: this.resumeAt || -1 });
+      h.on(Hls.Events.ERROR, function (ev, d) {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !me.recovered) { me.recovered = 1; h.recoverMediaError(); return; }
+        me.fail();
+      });
+      h.loadSource(url); h.attachMedia(v);
+      h.on(Hls.Events.MANIFEST_PARSED, function () { v.play().catch(function () { }); });
+    } else {
+      v.src = url;
+      var pr = v.play(); if (pr && pr.catch) pr.catch(function () { });
+    }
+  },
+  kill: function () {
+    if (this.hls) { try { this.hls.destroy(); } catch (e) { } this.hls = null; }
+    this.recovered = 0;
+    try { this.v.removeAttribute('src'); this.v.load(); } catch (e) { }
+  },
+  fail: function () {
+    if (this.dead || this.failing) return; this.failing = true;
+    var me = this;
+    setTimeout(function () { me.failing = false; }, 600);
+    if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
+    this.kill();
+    this.busy.style.display = 'none';
+    this.msg.innerHTML = '<div class="pm-box"><div class="eicon">!</div><div class="pm-t">' +
+      (this.mode === 'live' ? 'القناة هذي ما تشتغلش الحين' : 'الفيديو هذا ما اشتغلش') + '</div>' +
+      '<div class="pm-s">ممكن السيرفر واقف أو الاشتراك وصل لعدد الأجهزة المسموح' + (this.mode === 'live' ? ' — جرّب قناة تانية بالأسهم ▲▼' : '') + '</div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-a="retry">عاود</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+    this.msg.style.display = '';
+    HL.$('[data-a=retry]', this.msg).onclick = function () { me.ui = 0; me.msg.style.display = 'none'; me.busy.style.display = ''; me.load(); };
+    HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
+    HL.nav.cur = null; HL.nav.first();
+  },
+  tick: function () {
+    /* stream frozen? try again / next format */
+    var v = this.v;
+    if (this.msg.style.display !== 'none' && this.msg.innerHTML) return;
+    if (!v.paused && Date.now() - this.lastT > 20000 && Date.now() - this.started > 20000) { this.started = Date.now(); this.fail(); }
+    if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
+    if (this.osdOn && this.mode === 'live') this.drawProgress();
+  },
+  save: function () {
+    var v = this.v, it = this.item; this.saved = Date.now();
+    if (!v.duration || !isFinite(v.duration) || v.currentTime < 15) return;
+    var done = v.currentTime > v.duration * 0.95;
+    if (this.mode === 'vod') {
+      if (done) { HL.recent.remove('vod:' + it.id); return; }
+      HL.recent.put({ key: 'vod:' + it.id, k: 'vod', id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', pos: v.currentTime, dur: v.duration });
+    } else if (this.mode === 'ep') {
+      HL.recent.put({ key: 'ep:' + it.id, k: 'ep', id: it.id, name: it.title, logo: it.img || it.seriesLogo, url: it.url || '', ext: it.ext || '', pos: done ? 0 : v.currentTime, dur: v.duration,
+        seriesId: it.seriesId, seriesName: it.seriesName, seriesLogo: it.seriesLogo, season: it.season, num: it.num, done: done });
+    }
+  },
+  ended: function () {
+    if (this.dead || HL.screen.top() !== this) return;
+    this.save();
+    if (this.mode === 'ep' && this.params.episodes) {
+      var eps = this.params.episodes, i = eps.indexOf(this.item);
+      if (i >= 0 && i < eps.length - 1) { HL.toast('الحلقة الجاية: ' + eps[i + 1].title); this.start(eps[i + 1]); return; }
+    }
+    if (this.mode !== 'live') HL.screen.back();
+  },
+  zap: function (d) {
+    if (this.mode !== 'live' || this.list.length < 2) return;
+    this.index = (this.index + d + this.list.length) % this.list.length;
+    this.msg.style.display = 'none';
+    this.start(this.list[this.index]);
+  },
+  showOsd: function (ms) {
+    this.osdOn = true; this.drawOsd(); this.el.classList.add('osd-on');
+    clearTimeout(this.osdT);
+    var me = this;
+    if (ms !== 0) this.osdT = setTimeout(function () { if (!me.v.paused || me.mode === 'live') me.hideOsd(); }, ms || 5000);
+  },
+  hideOsd: function () { this.osdOn = false; this.el.classList.remove('osd-on'); },
+  drawOsd: function () {
+    var it = this.item, h = '';
+    if (this.mode === 'live') {
+      var now = this.epg[0], next = this.epg[1];
+      h = '<div class="o-row">' + HL.img(it.logo, 'o-logo', it.name) +
+        '<div class="o-main"><div class="o-sub"><b class="chn">' + (it.num || '') + '</b> ' + HL.esc(it.catName || '') + '</div>' +
+        '<div class="o-title">' + HL.esc(it.name) + '</div>' +
+        (now ? '<div class="o-epg"><span class="lbl">الآن</span> ' + HL.esc(now.title) + ' <span class="tm" dir="ltr">' + this.hm(now.start) + ' – ' + this.hm(now.end) + '</span></div>' +
+          '<div class="pbar"><i class="pfill"></i></div>' +
+          (next ? '<div class="o-epg nx"><span class="lbl">بعدها</span> ' + HL.esc(next.title) + ' <span class="tm">' + this.hm(next.start) + '</span></div>' : '')
+          : '<div class="o-epg muted">بث مباشر</div>') +
+        '</div><div class="o-keys"><span>▲▼ تغيير القناة</span><span>OK المعلومات</span>' + (HL.fav.has(it) ? '<span class="gold">★ في المفضلة</span>' : '<span>الزر الأحمر: مفضلة</span>') + '</div></div>';
+    } else {
+      var title = this.mode === 'ep' ? (it.seriesName || '') : it.name;
+      var sub = this.mode === 'ep' ? ('الموسم ' + it.season + ' • الحلقة ' + it.num + (it.title ? ' — ' + it.title : '')) : '';
+      h = '<div class="o-row">' + HL.img(this.mode === 'ep' ? (it.seriesLogo || it.img) : it.logo, 'o-poster', title) +
+        '<div class="o-main">' + (sub ? '<div class="o-sub">' + HL.esc(sub) + '</div>' : '') +
+        '<div class="o-title">' + HL.esc(title) + '</div>' +
+        '<div class="o-time"><span class="t-cur">0:00</span><div class="pscrub"><div class="pbar big"><i class="pfill"></i><i class="pbuf"></i></div><i class="pknob"><b class="pbub">0:00</b></i></div><span class="t-dur">0:00</span></div>' +
+        '<div class="tctl"><button class="tbtn" data-t="-10">⟲ 10</button><button class="tbtn play" data-t="pp">' + (this.v.paused ? '▶' : '❚❚') + '</button><button class="tbtn" data-t="10">10 ⟳</button>' +
+        (this.mode === 'ep' && this.params.episodes ? '<button class="tbtn" data-t="next">الحلقة الجاية ⏭</button>' : '') + '</div>' +
+        '<div class="o-keys"><span>OK تشغيل/إيقاف</span><span>◀ ▶ تقديم وترجيع</span>' + (this.mode === 'ep' ? '<span>▲ الحلقة الجاية</span>' : '') + '</div></div>' +
+        '<div class="o-state">' + (this.v.paused ? '❚❚' : '') + '</div></div>';
+    }
+    this.osd.innerHTML = h;
+    this.drawProgress();
+  },
+  hm: function (ms) { var d = new Date(ms); return HL.pad(d.getHours()) + ':' + HL.pad(d.getMinutes()); },
+  drawProgress: function () {
+    var f = HL.$('.pfill', this.osd); if (!f) return;
+    if (this.mode === 'live') {
+      var e = this.epg[0]; if (!e) return;
+      f.style.width = Math.min(100, Math.max(0, (Date.now() - e.start) / (e.end - e.start) * 100)) + '%';
+      return;
+    }
+    var v = this.v, d = v.duration || 0, c = this.seekTo != null ? this.seekTo : v.currentTime;
+    f.style.width = (d ? c / d * 100 : 0) + '%';
+    var b = HL.$('.pbuf', this.osd);
+    try { if (b && d && v.buffered.length) b.style.width = (v.buffered.end(v.buffered.length - 1) / d * 100) + '%'; } catch (er) { }
+    var kn = HL.$('.pknob', this.osd);
+    if (kn) { kn.style.left = (d ? Math.min(100, c / d * 100) : 0) + '%'; kn.firstChild.textContent = HL.fmtTime(c); }
+    var pb = HL.$('.tbtn.play', this.osd); if (pb) pb.textContent = v.paused ? '▶' : '❚❚';
+    HL.$('.t-cur', this.osd).textContent = HL.fmtTime(c);
+    HL.$('.t-dur', this.osd).textContent = d && isFinite(d) ? HL.fmtTime(d) : '--:--';
+    var st = HL.$('.o-state', this.osd); if (st) st.textContent = v.paused ? '❚❚' : '';
+  },
+  seek: function (sec) {
+    var v = this.v; if (!v.duration || !isFinite(v.duration)) return;
+    if (this.seekTo == null) this.seekTo = v.currentTime;
+    this.seekTo = Math.max(0, Math.min(v.duration - 3, this.seekTo + sec));
+    this.showOsd(4000); this.drawProgress();
+    var me = this; clearTimeout(this.seekT);
+    this.seekT = setTimeout(function () { try { v.currentTime = me.seekTo; } catch (e) { } me.seekTo = null; }, 700);
+  },
+  toggle: function () {
+    var v = this.v; if (v.paused) { v.play(); this.showOsd(3000); } else { v.pause(); this.save(); this.showOsd(0); }
+  },
+  digit: function (n) {
+    if (this.mode !== 'live') return;
+    var me = this; this.numBuf = ((this.numBuf || '') + n).slice(-4);
+    var box = HL.$('.pnum', this.el); box.textContent = this.numBuf; box.style.display = 'block';
+    clearTimeout(this.numT);
+    this.numT = setTimeout(function () {
+      box.style.display = 'none'; var want = +me.numBuf; me.numBuf = '';
+      for (var i = 0; i < me.list.length; i++) if (+me.list[i].num === want) { me.index = i; me.start(me.list[i]); return; }
+      HL.toast('ما فيش قناة رقم ' + want);
+    }, 1500);
+  },
+  onKey: function (a, e) {
+    if (this.msg.style.display !== 'none' && this.msg.innerHTML) {
+      if (a === 'up' && this.mode === 'live') { this.zap(-1); return true; }
+      if (a === 'down' && this.mode === 'live') { this.zap(1); return true; }
+      if (a === 'chup') { this.zap(1); return true; }
+      if (a === 'chdown') { this.zap(-1); return true; }
+      return false;
+    }
+    var k = e && e.keyCode;
+    if (k >= 48 && k <= 57) { this.digit(k - 48); return true; }
+    if (this.mode === 'live') {
+      if (a === 'up' || a === 'chup') { this.zap(a === 'up' ? -1 : 1); return true; }
+      if (a === 'down' || a === 'chdown') { this.zap(a === 'down' ? 1 : -1); return true; }
+      if (a === 'ok' || a === 'info' || a === 'left' || a === 'right') { if (this.osdOn && a !== 'left' && a !== 'right') this.hideOsd(); else this.showOsd(6000); return true; }
+      if (a === 'red') { HL.toast(HL.fav.toggle(this.item) ? '★ تزادت للمفضلة' : 'تشالت من المفضلة'); this.drawOsd(); return true; }
+      if (a === 'playpause' || a === 'pause' || a === 'play') { this.toggle(); return true; }
+      return a !== 'back';
+    }
+    if (a === 'ok' || a === 'playpause') { this.toggle(); return true; }
+    if (a === 'play') { this.v.play(); this.showOsd(3000); return true; }
+    if (a === 'pause') { this.v.pause(); this.showOsd(0); return true; }
+    if (a === 'right') { this.seek(+15); return true; }
+    if (a === 'left') { this.seek(-15); return true; }
+    if (a === 'ff') { this.seek(+60); return true; }
+    if (a === 'rw') { this.seek(-60); return true; }
+    if (a === 'down' || a === 'info') { if (this.osdOn) this.hideOsd(); else this.showOsd(5000); return true; }
+    if (a === 'up' && this.mode === 'ep' && this.params.episodes) {
+      var eps = this.params.episodes, i = eps.indexOf(this.item);
+      if (i >= 0 && i < eps.length - 1) { this.save(); HL.toast('الحلقة الجاية'); this.start(eps[i + 1]); }
+      else this.showOsd(4000);
+      return true;
+    }
+    if (a === 'up') { this.showOsd(5000); return true; }
+    if (a === 'red' && this.mode === 'vod') { HL.toast(HL.fav.toggle(this.item) ? '★ تزاد للمفضلة' : 'تشال من المفضلة'); return true; }
+    return a !== 'back';
+  },
+  destroy: function () {
+    if (this.dead) return;
+    this.dead = true;
+    if (this._mm) { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); }
+    if (this.mode !== 'live') this.save();
+    clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT);
+    this.kill();
+    if (this.params.onClose) this.params.onClose();
+  }
+};
