@@ -6,7 +6,26 @@
 <title>Hafeed Lwila IPTV</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&amp;display=swap">
-<link rel="stylesheet" href="css/app.css">
+<script>
+/* self-update: a newer copy of the app downloaded from the site is used instead of the one inside the package */
+(function () {
+  var B = '3.1.2';
+  function newer(a, b) { a = String(a).split('.'); b = String(b).split('.'); for (var i = 0; i < Math.max(a.length, b.length); i++) { var x = +a[i] || 0, y = +b[i] || 0; if (x !== y) return x > y; } return false; }
+  var o = null;
+  try {
+    var ls = localStorage, v = ls.getItem('hl_ota_ver');
+    var apk = /Android/.test(navigator.userAgent) && location.protocol === 'file:';
+    if (v && ls.getItem('hl_ota_boot') === v) ls.setItem('hl_ota_bad', v);
+    if (!apk && v && v !== ls.getItem('hl_ota_bad') && newer(v, B)) {
+      var js = ls.getItem('hl_ota_js'), css = ls.getItem('hl_ota_css');
+      if (js && css) { o = { v: v, js: js, css: css }; ls.setItem('hl_ota_boot', v); }
+    }
+  } catch (e) { o = null; }
+  window.HL_OTA = o; window.HL_BUILTIN = B; window.HL_NEWER = newer;
+  if (o) document.write('<style>' + o.css.replace(/<\/style/gi, '') + '</style>');
+  else document.write('<link rel="stylesheet" href="css/app.css">');
+})();
+</script>
 </head>
 <body>
 <div id="bg"><div class="glow g1"></div><div class="glow g2"></div><div class="grain"></div></div>
@@ -21,12 +40,16 @@
 </div>
 <script src="vendor/hls.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/config.js"></script>
-<script src="js/core.js"></script>
-<script src="js/api.js"></script>
-<script src="js/license.js"></script>
-<script src="js/player.js"></script>
-<script src="js/screens.js"></script>
-<script src="js/app.js"></script>
+<script>
+(function () {
+  var o = window.HL_OTA;
+  if (o) {
+    try { (0, eval)(o.js); return; }
+    catch (e) { try { localStorage.setItem('hl_ota_bad', o.v); } catch (x) { } location.reload(); return; }
+  }
+  var f = ['js/config.js', 'js/core.js', 'js/api.js', 'js/license.js', 'js/player.js', 'js/screens.js', 'js/app.js'];
+  for (var i = 0; i < f.length; i++) document.write('<script src="' + f[i] + '"><\/script>');
+})();
+</script>
 </body>
 </html>

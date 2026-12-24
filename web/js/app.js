@@ -23,6 +23,8 @@ HL.app = {
       document.body.appendChild(tb);
     }
     var t0 = Date.now();
+    setTimeout(function () { try { localStorage.removeItem('hl_ota_boot'); } catch (e) { } }, 3000);
+    setTimeout(HL.ota.check, 9000);
     HL.lic.check().then(function (r) {
       setTimeout(function () {
         HL.$('#splash').classList.add('hide');
@@ -146,6 +148,42 @@ HL.app = {
     try { if (window.tizen) { tizen.application.getCurrentApplication().exit(); return; } } catch (e) { }
     try { if (window.webOS && webOS.platformBack) { webOS.platformBack(); return; } } catch (e) { }
     try { window.close(); } catch (e) { }
+  }
+};
+
+/* LG, Samsung and iPhone: fetch a newer copy of the app from the site and use it from the next start */
+HL.ota = {
+  base: 'https://hafeedtv.pages.dev/ota/',
+  check: function () {
+    if (HL.apk || !window.HL_NEWER) return;
+    HL.http(HL.ota.base + 'version.json?t=' + Date.now(), { timeout: 15000 }).then(function (r) {
+      if (!r || !r.v || !HL_NEWER(r.v, HL_CONFIG.version)) return;
+      var ls = localStorage;
+      if (ls.getItem('hl_ota_bad') === r.v || ls.getItem('hl_ota_ver') === r.v) return;
+      if (r.min && HL_NEWER(r.min, window.HL_BUILTIN || '0')) return;
+      return Promise.all([HL.http(HL.ota.base + 'app.js?v=' + r.v, { json: false, timeout: 60000 }), HL.http(HL.ota.base + 'app.css?v=' + r.v, { json: false, timeout: 60000 })]).then(function (x) {
+        if (!x[0] || !x[1] || x[0].length < 5000 || x[1].length < 2000 || x[0].indexOf('HL_CONFIG') < 0) return;
+        try {
+          ls.setItem('hl_ota_js', x[0]); ls.setItem('hl_ota_css', x[1]); ls.setItem('hl_ota_ver', r.v); ls.removeItem('hl_ota_boot');
+        } catch (e) { try { ls.removeItem('hl_ota_js'); ls.removeItem('hl_ota_css'); ls.removeItem('hl_ota_ver'); } catch (z) { } return; }
+        HL.ota.ready(r);
+      });
+    })['catch'](function () { });
+  },
+  ready: function (r) {
+    var show = function () {
+      var s = HL.screen.top();
+      if (!s || s.name === 'player' || HL.modal.top()) { setTimeout(show, 5000); return; }
+      var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' تحديث جديد ' + HL.esc(r.v) + ' جاهز</div>' +
+        '<div class="mtext">' + (r.notes ? HL.esc(r.notes) + '<br>' : '') + 'التحديث تحمّل. يشتغل لما تعاود تفتح التطبيق، ولا اضغط «شغّله توا».</div>' +
+        '<div class="mbtns"><button class="btn gold big f default" data-u="go">' + HL.ico.check + ' شغّله توا</button><button class="btn big f" data-u="later">بعدين</button></div>');
+      m.el.onclick = function (e) {
+        var b = e.target.closest('[data-u]'); if (!b) return;
+        HL.modal.close(m);
+        if (b.getAttribute('data-u') === 'go') location.reload();
+      };
+    };
+    show();
   }
 };
 

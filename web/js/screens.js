@@ -59,6 +59,23 @@ HL.ui = {
   sortName: { def: 'ترتيب السيرفر', 'new': 'الأحدث', az: 'أ — ي', rate: 'الأعلى تقييماً' }
 };
 
+/* search box (window with a text field) used inside the lists */
+HL.ui.ask = function (title, ph, cb) {
+  var m = HL.modal.open('<div class="mtitle">' + HL.ico.search + ' ' + title + '</div>' +
+    '<div class="form pform"><input class="in f" id="ask-q" placeholder="' + HL.esc(ph) + '"></div>' +
+    '<div class="mbtns"><button class="btn gold big f default" data-s>' + HL.ico.search + ' دوّر</button><button class="btn big f" data-x>رجوع</button></div>');
+  var go = function () { var q = HL.$('#ask-q', m.el).value.trim(); if (!q) return; HL.modal.close(m); cb(q); };
+  HL.$('[data-s]', m.el).onclick = go;
+  HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); };
+  HL.$('#ask-q', m.el).onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); go(); } };
+  setTimeout(function () { var i = HL.$('#ask-q', m.el); if (i) { HL.nav.focus(i, true); } }, 50);
+};
+HL.ui.find = function (items, q) {
+  var t = HL.norm(q), r = [];
+  for (var i = 0; i < items.length; i++) if (HL.norm(items[i].name).indexOf(t) >= 0) r.push(items[i]);
+  return r;
+};
+
 /* open anything (live/vod/series/ep entry) */
 HL.open = function (it, list, index) {
   if (it.k === 'live') return HL.screen.go('player', { item: it, list: list || [it], index: index || 0 });
@@ -298,7 +315,7 @@ HL.screens.live = {
   draw: function () {
     var d = this.d, me = this, favs = HL.fav.all().filter(function (f) { return f.k === 'live'; });
     var recentLive = HL.recent.all().filter(function (r) { return r.k === 'live'; });
-    var extra = [{ id: '*', name: 'كل القنوات', count: d.items.length }];
+    var extra = [{ id: '?', name: HL.ico.search + ' بحث في القنوات', count: '', cls: 'findc' }, { id: '*', name: 'كل القنوات', count: d.items.length }];
     if (favs.length) extra.push({ id: 'fav', name: '★ المفضلة', count: favs.length, cls: 'goldc' });
     if (recentLive.length) extra.push({ id: 'rec', name: 'آخر القنوات', count: Math.min(recentLive.length, 30) });
     this.body.innerHTML = '<div class="live3"><div class="col cats scroller">' + HL.ui.cats(d.cats, extra) + '</div>' +
@@ -306,11 +323,22 @@ HL.screens.live = {
       '<div class="col prev"><div class="pv"></div></div></div>';
     this.catsEl = HL.$('.cats', this.body); this.chl = HL.$('.chlist', this.body); this.pv = HL.$('.pv', this.body);
     HL.$$('.cat', this.catsEl).forEach(function (c) {
+      if (c.getAttribute('data-cat') === '?') {
+        c.onclick = function () {
+          HL.ui.ask('بحث في القنوات', 'اكتب اسم القناة أو جزء منه', function (q) {
+            me.found = HL.ui.find(me.d.items, q); me.curCat = null; me.showCat('?' + q, c);
+            HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q;
+            var f = HL.$('.ch', me.chl); HL.nav.focus(f || c);
+            if (!me.found.length) HL.toast('ما لقيناش قناة باسم «' + q + '»');
+          });
+        };
+        return;
+      }
       c._onfocus = function () { clearTimeout(me.catT); me.catT = setTimeout(function () { me.showCat(c.getAttribute('data-cat'), c); }, 250); };
       c.onclick = function () { me.showCat(c.getAttribute('data-cat'), c); var f = HL.$('.ch', me.chl); if (f) HL.nav.focus(f); };
     });
     var last = HL.recent.lastLive(), startCat = this.params.cat || (last && d.byCat[last.cat] ? last.cat : (d.cats[0] ? d.cats[0].id : '*'));
-    var cel = HL.$('.cat[data-cat="' + startCat.replace(/"/g, '\\"') + '"]', this.catsEl) || HL.$('.cat', this.catsEl);
+    var cel = HL.$('.cat[data-cat="' + startCat.replace(/"/g, '\\"') + '"]', this.catsEl) || HL.$('.cat[data-cat="*"]', this.catsEl);
     this.showCat(cel.getAttribute('data-cat'), cel);
     HL.nav.focus(cel, true);
     if (last) {
@@ -322,6 +350,7 @@ HL.screens.live = {
     if (this.curCat === id && this.list) return;
     var d = this.d, me = this, list;
     if (id === '*') list = d.items;
+    else if (id.charAt(0) === '?') list = this.found || [];
     else if (id === 'fav') list = HL.fav.all().filter(function (f) { return f.k === 'live'; }).map(function (f) { return d.byId[f.id] || f; });
     else if (id === 'rec') list = HL.recent.all().filter(function (r) { return r.k === 'live'; }).slice(0, 30).map(function (r) { return d.byId[r.id] || r; });
     else list = d.byCat[id] || [];
@@ -406,23 +435,36 @@ HL.screens.grid = {
   draw: function () {
     var d = this.d, me = this, kind = this.params.kind;
     var favs = HL.fav.all().filter(function (f) { return f.k === kind; });
-    var extra = [{ id: '*', name: kind === 'vod' ? 'كل الأفلام' : 'كل المسلسلات', count: d.items.length }];
+    var extra = [{ id: '?', name: HL.ico.search + ' بحث في ' + (kind === 'vod' ? 'الأفلام' : 'المسلسلات'), count: '', cls: 'findc' },
+      { id: '*', name: kind === 'vod' ? 'كل الأفلام' : 'كل المسلسلات', count: d.items.length }];
     if (favs.length) extra.push({ id: 'fav', name: '★ المفضلة', count: favs.length, cls: 'goldc' });
     this.body.innerHTML = '<div class="grid2"><div class="col cats scroller">' + HL.ui.cats(d.cats, extra) + '</div>' +
       '<div class="col gcol"><div class="colhead"><span class="ctitle"></span><span class="ccount"></span></div><div class="pgrid scroller" data-margin="60"></div></div></div>';
     this.catsEl = HL.$('.cats', this.body); this.grid = HL.$('.pgrid', this.body);
     HL.$$('.cat', this.catsEl).forEach(function (c) {
+      if (c.getAttribute('data-cat') === '?') { c.onclick = function () { me.search(c); }; return; }
       c._onfocus = function () { clearTimeout(me.catT); me.catT = setTimeout(function () { me.showCat(c.getAttribute('data-cat'), c); }, 300); };
       c.onclick = function () { me.showCat(c.getAttribute('data-cat'), c); var f = HL.$('.poster', me.grid); if (f) HL.nav.focus(f); };
     });
     this.grid.onclick = function (e) { var b = e.target.closest('.poster'); if (b) HL.open(me.list[+b.getAttribute('data-i')]); };
-    var first = HL.$('.cat', this.catsEl);
+    var first = HL.$('.cat[data-cat="*"]', this.catsEl);
     this.showCat('*', first); HL.nav.focus(first, true);
+  },
+  search: function (catEl) {
+    var me = this, kind = this.params.kind;
+    HL.ui.ask(kind === 'vod' ? 'بحث في الأفلام' : 'بحث في المسلسلات', 'اكتب اسم ' + (kind === 'vod' ? 'الفيلم' : 'المسلسل') + ' أو جزء منه', function (q) {
+      me.found = HL.ui.find(me.d.items, q); me.foundQ = q;
+      me.curCat = null; me.showCat('?' + q, catEl);
+      HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q;
+      var f = HL.$('.poster', me.grid); HL.nav.focus(f || catEl);
+      if (!me.found.length) HL.toast('ما لقيناش حاجة باسم «' + q + '»');
+    });
   },
   showCat: function (id, catEl) {
     if (this.curCat === id) return;
     var d = this.d, kind = this.params.kind, list;
     if (id === '*') list = d.items;
+    else if (id.charAt(0) === '?') list = this.found || [];
     else if (id === 'fav') list = HL.fav.all().filter(function (f) { return f.k === kind; }).map(function (f) { return d.byId[f.id] || f; });
     else list = d.byCat[id] || [];
     list = HL.ui.sorted(list, this.sort);
@@ -433,7 +475,7 @@ HL.screens.grid = {
     HL.$('.ccount', this.body).textContent = list.length + (kind === 'vod' ? ' فيلم' : ' مسلسل');
     this.grid.scrollTop = 0;
     HL.lazy(this.grid, list, HL.ui.poster, 42);
-    if (!list.length) this.grid.innerHTML = '<div class="empty small">القسم هذا فاضي</div>';
+    if (!list.length) this.grid.innerHTML = '<div class="empty small">' + (id.charAt(0) === '?' ? 'ما لقيناش حاجة بالاسم هذا' : 'القسم هذا فاضي') + '</div>';
   },
   onKey: function (a) {
     var cur = HL.nav.cur;
