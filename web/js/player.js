@@ -162,14 +162,20 @@ HL.screens.player = {
     var me = this, u = this.urls[this.urls.length - 1];
     this.nativeTried = true;
     this.kill();
-    this.busy.style.display = 'none';
-    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + HL.esc(this.item.name || this.item.title || '') + '</div>' +
-      (HL.apk ? '<div class="pm-s">◀ ▶ تقدّم وترجّع 10 ثواني • OK توقف وتكمّل • رجوع تطلع</div>' : '') +
-      '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' شغّل</button><button class="btn f" data-a="back">رجوع</button></div></div>';
-    this.msg.style.display = '';
-    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(); };
-    HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
-    HL.nav.cur = null; HL.nav.first();
+    /* just a black screen with a spinner while the full player opens; the buttons show only if it didn't open */
+    this.busy.style.display = '';
+    this.msg.style.display = 'none';
+    clearTimeout(this.nativeT);
+    this.nativeT = setTimeout(function () {
+      if (me.dead || HL.screen.top() !== me) return;
+      me.busy.style.display = 'none';
+      me.msg.innerHTML = '<div class="pm-box"><div class="pm-t">' + HL.esc(me.item.name || me.item.title || '') + '</div>' +
+        '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' شغّل</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+      me.msg.style.display = '';
+      HL.$('[data-a=again]', me.msg).onclick = function () { me.goNative(); };
+      HL.$('[data-a=back]', me.msg).onclick = function () { HL.screen.back(); };
+      HL.nav.cur = null; HL.nav.first();
+    }, 6000);
     var ms = Math.floor((this.resumeAt || 0) * 1000), t = this.item.name || this.item.title || '';
     if (HL.isIOS) { try { webkit.messageHandlers.hlplay.postMessage({ u: u, p: ms, t: t }); } catch (e) { } return; }
     location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + ms + '&t=' + encodeURIComponent(t);

@@ -509,6 +509,9 @@ html.touch .link-side { display: none; }
 .mtext.upd { display: flex; flex-direction: column; align-items: center; gap: 2rem; min-width: 60rem; }
 html.touch .pav.big { width: 13rem; height: 13rem; font-size: 6rem; }
 html.touch .tbtn-upd span, html.touch .tbtn-prof span { display: none; }
+.mbtns.col { flex-direction: column; align-items: stretch; gap: 1.4rem; min-width: 56rem; }
+.mbtns.col .btn { justify-content: center; }
+.ptitle .clrall { margin-inline-start: auto; font-size: 2rem; padding: .8rem 2.2rem; }
 
 /* ---- fallbacks for TVs without flex gap ---- */
 html.nogap #splash > * + * { margin-top: 1.2rem }

@@ -254,7 +254,7 @@ HL.screens.home = {
       var t = e.target.closest('[data-a]');
       if (t && t.getAttribute('data-a') === 'upd') return HL.app.refresh();
       if (t && t.getAttribute('data-a') === 'prof') return HL.screen.go('profiles', {});
-      var r = e.target.closest('[data-r]'); if (r) HL.screens.recent.resume(HL.recent.get(r.getAttribute('data-r')));
+      var r = e.target.closest('[data-r]'); if (r) HL.recent.ask(HL.recent.get(r.getAttribute('data-r')), function () { me.cont(); HL.nav.cur = null; HL.nav.first(); });
     };
     this.cont();
     HL.db.load('live').catch(function () { });
@@ -478,6 +478,7 @@ HL.screens.movie = {
     var h = r && r.pos > 30 ? '<button class="btn gold big f default" data-a="resume">' + HL.ico.play + ' كمّل من ' + HL.fmtTime(r.pos) + '</button><button class="btn big f" data-a="play">' + HL.ico.restart + ' من الأول</button>'
       : '<button class="btn gold big f default" data-a="play">' + HL.ico.play + ' تشغيل</button>';
     h += '<button class="btn big f favb' + (HL.fav.has(it) ? ' on' : '') + '" data-a="fav">' + HL.ico.fav + (HL.fav.has(it) ? ' في المفضلة' : ' مفضلة') + '</button>';
+    if (r) h += '<button class="btn big f" data-a="unrec">' + HL.ico.trash + ' شيله من كمّل المشاهدة</button>';
     var b = HL.$('.dbtns', this.el); b.innerHTML = h;
     b.onclick = function (e) {
       var x = e.target.closest('[data-a]'); if (!x) return;
@@ -485,6 +486,7 @@ HL.screens.movie = {
       if (a === 'play') HL.screen.go('player', { item: it });
       if (a === 'resume') HL.screen.go('player', { item: it, resume: r.pos });
       if (a === 'fav') { HL.toast(HL.fav.toggle(it) ? '★ تزاد للمفضلة' : 'تشال من المفضلة'); me.btns(); HL.nav.focus(HL.$('[data-a=fav]', me.el), true); }
+      if (a === 'unrec') { HL.recent.remove('vod:' + it.id); HL.toast('تشال من كمّل المشاهدة'); me.btns(); HL.nav.cur = null; HL.nav.first(); }
     };
   },
   show: function () { this.btns(); HL.nav.first(); }
@@ -616,10 +618,19 @@ HL.screens.favs = {
 /* ================= continue watching ================= */
 HL.screens.recent = {
   render: function () {
-    this.el.innerHTML = HL.ui.top('كمّل المشاهدة') + '<div class="page"><h2 class="ptitle">' + HL.ico.recent + ' كمّل المشاهدة <small>الزر الأحمر: حذف من القائمة</small></h2><div class="pgrid wide scroller"></div></div>';
+    this.el.innerHTML = HL.ui.top('كمّل المشاهدة') + '<div class="page"><h2 class="ptitle">' + HL.ico.recent + ' كمّل المشاهدة <small>اضغط على أي واحد: تكمّل أو تشيله من القائمة</small>' +
+      '<button class="btn danger f clrall" data-a="clr">' + HL.ico.trash + ' مسح الكل</button></h2><div class="pgrid wide scroller"></div></div>';
     this.draw();
     var me = this;
-    HL.$('.pgrid', this.el).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) me.resume(me.list[+b.getAttribute('data-i')]); };
+    HL.$('.pgrid', this.el).onclick = function (e) {
+      var b = e.target.closest('[data-i]'); if (!b) return;
+      var i = +b.getAttribute('data-i');
+      HL.recent.ask(me.list[i], function () { me.draw(); HL.nav.cur = null; HL.nav.first(); });
+    };
+    HL.$('[data-a=clr]', this.el).onclick = function () {
+      if (!HL.recent.all().length) return;
+      HL.modal.confirm('مسح كمّل المشاهدة', 'تبي تمسح كل القائمة؟', 'مسح الكل', function () { HL.store.set(HL.recent.key(), []); me.draw(); HL.nav.cur = null; HL.nav.first(); });
+    };
   },
   draw: function () {
     var box = HL.$('.pgrid', this.el);
@@ -628,7 +639,7 @@ HL.screens.recent = {
     box.innerHTML = this.list.map(function (r, i) {
       var pct = r.dur ? Math.min(100, r.pos / r.dur * 100) : 0, name = r.k === 'ep' ? r.seriesName : r.name;
       var sub = r.k === 'ep' ? 'الموسم ' + r.season + ' • الحلقة ' + r.num : (r.k === 'live' ? 'بث مباشر' : (r.pos ? 'وصلت ' + HL.fmtTime(r.pos) : 'فيلم'));
-      return '<button class="poster f" data-i="' + i + '">' + HL.img(r.k === 'ep' ? (r.seriesLogo || r.logo) : r.logo, 'pimg' + (r.k === 'live' ? ' logo' : ''), name) +
+      return '<button class="poster f' + (i === 0 ? ' default' : '') + '" data-i="' + i + '">' + HL.img(r.k === 'ep' ? (r.seriesLogo || r.logo) : r.logo, 'pimg' + (r.k === 'live' ? ' logo' : ''), name) +
         '<span class="pname">' + HL.esc(name) + '<small>' + sub + '</small></span>' + (pct ? '<span class="prog"><i style="width:' + pct + '%"></i></span>' : '') + '</button>';
     }).join('');
   },
@@ -860,4 +871,26 @@ HL.screens.profiles = {
       });
     };
   }
+};
+
+/* choices for an item in "كمّل المشاهدة": keep watching, from the start, or take it off the list */
+HL.recent.ask = function (r, changed) {
+  if (!r) return;
+  var name = r.k === 'ep' ? r.seriesName + ' • م' + r.season + ' ح' + r.num : r.name;
+  var canResume = r.k !== 'live' && r.pos > 30;
+  var m = HL.modal.open('<div class="mtitle">' + HL.esc(name) + '</div>' +
+    (r.dur && r.k !== 'live' ? '<div class="mtext">وصلت ' + HL.fmtTime(r.pos) + ' من ' + HL.fmtTime(r.dur) + '</div>' : '') +
+    '<div class="mbtns col">' +
+    (canResume ? '<button class="btn gold big f default" data-c="go">' + HL.ico.play + ' كمّل من ' + HL.fmtTime(r.pos) + '</button>' : '') +
+    (r.k === 'live' ? '<button class="btn gold big f default" data-c="go">' + HL.ico.play + ' شغّل</button>' : '<button class="btn big f' + (canResume ? '' : ' default') + '" data-c="start">' + HL.ico.restart + ' من الأول</button>') +
+    '<button class="btn danger big f" data-c="del">' + HL.ico.trash + ' شيله من كمّل المشاهدة</button>' +
+    '<button class="btn big f" data-c="x">رجوع</button></div>');
+  m.el.onclick = function (e) {
+    var b = e.target.closest('[data-c]'); if (!b) return;
+    var c = b.getAttribute('data-c');
+    HL.modal.close(m);
+    if (c === 'go') HL.screens.recent.resume(r);
+    if (c === 'start') { var z = Object.assign({}, r, { pos: 0 }); HL.screens.recent.resume(z); }
+    if (c === 'del') { HL.recent.remove(r.key); HL.toast('تشال من كمّل المشاهدة'); if (changed) changed(); }
+  };
 };
