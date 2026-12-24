@@ -9,7 +9,9 @@ class PlayerVC: UIViewController {
     var onClose: ((Int, Int) -> Void)?
 
     private let mp = VLCMediaPlayer()
+    private let stage = UIView()
     private let video = UIView()
+    private let catcher = UIView()
     private let overlay = UIView()
     private let spinner = UIActivityIndicatorView(style: .large)
     private let playBtn = UIButton(type: .system)
@@ -45,10 +47,22 @@ class PlayerVC: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        // the picture lives in its own box under everything; the VLC engine may add its own view there,
+        // and a clear "touch layer" above it always gets the taps
+        stage.frame = view.bounds
+        stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        stage.isUserInteractionEnabled = false
+        stage.backgroundColor = .black
+        view.addSubview(stage)
         video.backgroundColor = .black
-        video.frame = view.bounds
+        video.frame = stage.bounds
         video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(video)
+        video.isUserInteractionEnabled = false
+        stage.addSubview(video)
+        catcher.frame = view.bounds
+        catcher.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        catcher.backgroundColor = .clear
+        view.addSubview(catcher)
 
         spinner.color = gold
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -71,12 +85,15 @@ class PlayerVC: UIViewController {
             msgLbl.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: 60),
             msgLbl.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.8)
         ])
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        tap.cancelsTouchesInView = false
-        view.addGestureRecognizer(tap)
-        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(closeTapped))
-        swipe.direction = .down
-        view.addGestureRecognizer(swipe)
+        catcher.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(showTap)))
+        let hideTap = UITapGestureRecognizer(target: self, action: #selector(hideTap(_:)))
+        hideTap.cancelsTouchesInView = false
+        overlay.addGestureRecognizer(hideTap)
+        for v in [catcher, overlay] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(closeTapped))
+            swipe.direction = .down
+            v.addGestureRecognizer(swipe)
+        }
 
         mp.drawable = video
         dbg.textColor = UIColor(white: 1, alpha: 0.45)
@@ -221,6 +238,7 @@ class PlayerVC: UIViewController {
 
     private func update(_ st: VLCMediaPlayerState, _ t: Int, _ len: Int, _ pl: Bool) {
         if closed { return }
+        keepOnTop()
         lastState = ["stopped", "opening", "buffering", "ended", "error", "playing", "paused", "esAdded"][min(7, max(0, st.rawValue))]
         playing = pl
         if t > 0 { lastMs = t }
@@ -265,16 +283,22 @@ class PlayerVC: UIViewController {
     }
 
     private func showOverlay() {
+        keepOnTop()
         overlay.isHidden = false
         overlay.alpha = 1
         hideAt = Date().addingTimeInterval(4)
     }
 
-    @objc private func tapped(_ g: UITapGestureRecognizer) {
-        if overlay.isHidden { showOverlay(); return }
+    @objc private func showTap() { showOverlay() }
+    @objc private func hideTap(_ g: UITapGestureRecognizer) {
         let p = g.location(in: overlay)
-        if let hit = overlay.hitTest(p, with: nil), hit is UIControl { return }
+        if let hit = overlay.hitTest(p, with: nil), hit !== overlay { return }
         overlay.isHidden = true
+    }
+
+    // keep the touch layer and the controls above anything the VLC engine puts on the screen
+    private func keepOnTop() {
+        for v in [catcher, spinner, msgLbl, overlay] as [UIView] { view.bringSubviewToFront(v) }
     }
 
     @objc private func togglePlay() {
