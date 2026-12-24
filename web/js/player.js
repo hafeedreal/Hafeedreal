@@ -73,7 +73,7 @@ HL.screens.player = {
     this.ui = 0; this.resumeAt = resume || 0; this.epg = [];
     this.busy.style.display = ''; this.msg.style.display = 'none';
     if (this.mode === 'live') {
-      HL.store.set('lastLive_' + HL.api.acc().id, { id: item.id, cat: item.cat });
+      HL.store.set(HL.recent.llKey(), { id: item.id, cat: item.cat });
       HL.recent.put({ key: 'live:' + item.id, k: 'live', id: item.id, name: item.name, logo: item.logo, url: item.url || '', num: item.num, cat: item.cat });
       var me = this;
       HL.api.epg(item).then(function (e) { if (me.item === item) { me.epg = e; if (me.osdOn) me.drawOsd(); } });
@@ -84,7 +84,7 @@ HL.screens.player = {
     if (this.badExt) { this.ui = this.urls.length - 1; this.fail(); return; }
     /* Android app: MKV/AVI and other files the web player can't open go to the built-in Android player */
     this.nativeTried = false;
-    if (HL.apk && this.mode !== 'live' && ext && !/^(mp4|m4v|mov|m3u8|webm|ts)$/i.test(ext)) { this.goNative(); return; }
+    if (HL.apk && this.mode !== 'live' && (HL.settings().vplayer === 'ext' || (ext && !/^(mp4|m4v|mov|m3u8|webm|ts)$/i.test(ext)))) { this.goNative(HL.settings().vplayer === 'ext'); return; }
     this.load();
     this.showOsd(5000);
   },
@@ -157,19 +157,21 @@ HL.screens.player = {
     if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
   },
-  goNative: function () {
+  goNative: function (ext) {
     var me = this, u = this.urls[this.urls.length - 1];
     this.nativeTried = true;
     this.kill();
     this.busy.style.display = 'none';
-    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">الفيلم يفتح في مشغّل الجهاز…</div>' +
-      '<div class="pm-s">الأسهم ◀ ▶ تقدّم وترجّع 10 ثواني، و OK توقف وتكمّل، و رجوع تطلع</div>' +
-      '<div class="mbtns"><button class="btn gold f default" data-a="again">افتحه مرة تانية</button><button class="btn f" data-a="back">رجوع</button></div></div>';
+    this.msg.innerHTML = '<div class="pm-box"><div class="spin big"></div><div class="pm-t">' + (ext ? 'اختار البرنامج اللي يشغّل الفيلم (VLC)' : 'الفيلم يفتح في مشغّل الجهاز…') + '</div>' +
+      '<div class="pm-s">' + (ext ? 'لو ما عندكش VLC نزّله من متجر Google Play في الشاشة' : 'الأسهم ◀ ▶ تقدّم وترجّع 10 ثواني، و OK توقف وتكمّل، و رجوع تطلع.<br>لو الفيلم بلا صوت، شغّله في VLC.') + '</div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-a="again">' + HL.ico.play + ' مشغّل الجهاز</button>' +
+      '<button class="btn f" data-a="ext">' + HL.ico.movie + ' شغّله في VLC</button><button class="btn f" data-a="back">رجوع</button></div></div>';
     this.msg.style.display = '';
-    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(); };
+    HL.$('[data-a=again]', this.msg).onclick = function () { me.goNative(false); };
+    HL.$('[data-a=ext]', this.msg).onclick = function () { me.goNative(true); };
     HL.$('[data-a=back]', this.msg).onclick = function () { HL.screen.back(); };
     HL.nav.cur = null; HL.nav.first();
-    location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000);
+    location.href = ext ? 'hl://ext?u=' + encodeURIComponent(u) : 'hl://play?u=' + encodeURIComponent(u) + '&p=' + Math.floor((this.resumeAt || 0) * 1000);
   },
   save: function (cur, dur) {
     var v = this.v, it = this.item; this.saved = Date.now();

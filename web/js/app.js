@@ -34,7 +34,23 @@ HL.app = {
   },
   afterLicense: function () {
     if (!HL.accounts.list().length) HL.screen.reset('addacc', {});
+    else if (HL.prof.list().length > 1) HL.screen.reset('profiles', {});
     else HL.screen.reset('home');
+  },
+  /* the "تحديث" button: get channels, movies and series again from the server */
+  refresh: function (after) {
+    if (HL.app.refreshing) return;
+    HL.app.refreshing = true;
+    var names = { live: 'القنوات', vod: 'الأفلام', series: 'المسلسلات' };
+    var m = HL.modal.open('<div class="mtitle">' + HL.ico.refresh + ' تحديث</div><div class="mtext upd"><div class="spin"></div><div class="updt">يجيب القوائم من السيرفر…</div></div>', { onBack: function () { } });
+    HL.db.refresh(function (k, i, n) { var t = HL.$('.updt', m.el); if (t) t.textContent = 'يحدّث ' + names[k] + '… (' + i + ' من ' + n + ')'; }).then(function () {
+      HL.app.refreshing = false; HL.modal.close(m);
+      HL.toast('تم التحديث ✓ القنوات والأفلام والمسلسلات جديدة');
+      var s = HL.screen.top(); if (after) after(); else if (s && s.show) s.show();
+    }, function (e) {
+      HL.app.refreshing = false; HL.modal.close(m);
+      HL.modal.open('<div class="mtitle">ما تمش التحديث</div><div class="mtext">' + HL.esc(HL.netMsg(e)) + '<br>القوائم القديمة باقية زي ما هي.</div><div class="mbtns"><button class="btn gold f default" onclick="HL.modal.close()">تمام</button></div>');
+    });
   },
   registerKeys: function () {
     try {

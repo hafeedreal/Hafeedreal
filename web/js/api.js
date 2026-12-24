@@ -13,10 +13,11 @@ HL.accounts = {
     for (var i = 0; i < list.length; i++) if (list[i].id === acc.id) { list[i] = acc; found = true; }
     if (!found) list.push(acc);
     HL.accounts.save(list);
+    if (found) { HL.cache.drop(acc.id); HL.store.del('upd_' + acc.id); }
   },
   remove: function (id) {
     HL.accounts.save(HL.accounts.list().filter(function (a) { return a.id !== id; }));
-    HL.store.del('fav_' + id); HL.store.del('recent_' + id);
+    HL.store.del('fav_' + id); HL.store.del('recent_' + id); HL.store.del('upd_' + id); HL.cache.drop(id);
     if (HL.store.get('accId') === id) HL.store.del('accId');
   },
   fixServer: function (s) {
@@ -188,27 +189,53 @@ HL.db = {
     var byId = {}; items.forEach(function (it) { byId[it.id] = it; });
     return { kind: kind, cats: cats, items: items, byCat: byCat, byId: byId };
   },
+  stamp: function () { var a = HL.api.acc(); return a ? HL.store.get('upd_' + a.id, 0) : 0; },
   load: function (kind) {
     if (HL.db.data[kind]) return Promise.resolve(HL.db.data[kind]);
     if (HL.db.pending[kind]) return HL.db.pending[kind];
-    var a = HL.api.acc(), p;
-    if (a.type === 'm3u') p = HL.db.loadM3u(kind);
-    else {
-      var ca = { live: 'get_live_categories', vod: 'get_vod_categories', series: 'get_series_categories' }[kind];
-      var sa = { live: 'get_live_streams', vod: 'get_vod_streams', series: 'get_series' }[kind];
-      p = Promise.all([HL.api.call(ca), HL.api.call(sa)]).then(function (r) {
-        var cats = (Array.isArray(r[0]) ? r[0] : []).map(function (c) { return { id: String(c.category_id), name: String(c.category_name || '').trim() }; });
-        var raw = Array.isArray(r[1]) ? r[1] : [];
-        var items = raw.map(function (s, i) {
-          if (kind === 'live') return { k: 'live', id: s.stream_id, num: +s.num || i + 1, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), epg: s.epg_channel_id || '', archive: +s.tv_archive || 0 };
-          if (kind === 'vod') return { k: 'vod', id: s.stream_id, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), rating: s.rating || '', ext: s.container_extension || 'mp4', added: +s.added || 0 };
-          return { k: 'series', id: s.series_id, name: String(s.name || '').trim(), logo: s.cover || '', cat: String(s.category_id), rating: s.rating || '', plot: s.plot || '', year: (s.releaseDate || s.release_date || '').slice(0, 4), added: +s.last_modified || 0 };
-        });
-        return HL.db.build(kind, cats, items);
+    var a = HL.api.acc(), key = a.id + ':' + kind;
+    /* lists are kept on the device: opening the app is quick, the server is asked only on "تحديث" (or the very first time) */
+    var p = HL.cache.get(key).then(function (c) {
+      if (c && c.cats && c.items) return c;
+      return HL.db.fetch(kind).then(function (r) {
+        HL.cache.put(key, r); if (!HL.store.get('upd_' + a.id, 0)) HL.store.set('upd_' + a.id, Date.now());
+        return r;
       });
-    }
+    }).then(function (r) { return HL.db.build(kind, r.cats, r.items); });
     HL.db.pending[kind] = p.then(function (d) { HL.db.data[kind] = d; delete HL.db.pending[kind]; return d; }, function (e) { delete HL.db.pending[kind]; throw e; });
     return HL.db.pending[kind];
+  },
+  /* fetch everything again from the server (the "تحديث" button) */
+  refresh: function (step) {
+    var a = HL.api.acc(), kinds = ['live', 'vod', 'series'], i = 0, got = {};
+    HL.db.m3uRaw = null;
+    function next() {
+      if (i >= kinds.length) {
+        HL.db.data = {}; HL.db.pending = {}; HL.db.m3uRaw = null;
+        kinds.forEach(function (k) { HL.db.data[k] = HL.db.build(k, got[k].cats, got[k].items); });
+        HL.store.set('upd_' + a.id, Date.now());
+        return Promise.resolve();
+      }
+      var k = kinds[i++]; if (step) step(k, i, kinds.length);
+      return HL.db.fetch(k).then(function (r) { got[k] = r; return HL.cache.put(a.id + ':' + k, r); }).then(next);
+    }
+    return next();
+  },
+  fetch: function (kind) {
+    var a = HL.api.acc();
+    if (a.type === 'm3u') return HL.db.loadM3u(kind);
+    var ca = { live: 'get_live_categories', vod: 'get_vod_categories', series: 'get_series_categories' }[kind];
+    var sa = { live: 'get_live_streams', vod: 'get_vod_streams', series: 'get_series' }[kind];
+    return Promise.all([HL.api.call(ca), HL.api.call(sa)]).then(function (r) {
+      var cats = (Array.isArray(r[0]) ? r[0] : []).map(function (c) { return { id: String(c.category_id), name: String(c.category_name || '').trim() }; });
+      var raw = Array.isArray(r[1]) ? r[1] : [];
+      var items = raw.map(function (s, i) {
+        if (kind === 'live') return { k: 'live', id: s.stream_id, num: +s.num || i + 1, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), epg: s.epg_channel_id || '', archive: +s.tv_archive || 0 };
+        if (kind === 'vod') return { k: 'vod', id: s.stream_id, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), rating: s.rating || '', ext: s.container_extension || 'mp4', added: +s.added || 0 };
+        return { k: 'series', id: s.series_id, name: String(s.name || '').trim(), logo: s.cover || '', cat: String(s.category_id), rating: s.rating || '', plot: s.plot || '', year: (s.releaseDate || s.release_date || '').slice(0, 4), added: +s.last_modified || 0 };
+      });
+      return { cats: cats, items: items };
+    });
   },
   loadM3u: function (kind) {
     var a = HL.api.acc();
@@ -224,14 +251,77 @@ HL.db = {
           shows[key].episodes.push(e);
         } else items.push({ k: kind, id: 'm' + i, num: items.length + 1, name: e.name, logo: e.logo, cat: e.group, url: e.url, epg: e.epg });
       });
-      return HL.db.build(kind, cats, items);
+      return { cats: cats, items: items };
     });
+  }
+};
+
+/* ---------- lists saved on the device (IndexedDB) ---------- */
+HL.cache = {
+  open: function () {
+    if (HL.cache._p) return HL.cache._p;
+    HL.cache._p = new Promise(function (res) {
+      var done = false, fin = function (v) { if (!done) { done = true; res(v); } };
+      setTimeout(function () { fin(null); }, 4000);
+      try {
+        var r = indexedDB.open('hl_lists', 1);
+        r.onupgradeneeded = function () { try { r.result.createObjectStore('l'); } catch (e) { } };
+        r.onsuccess = function () { fin(r.result); };
+        r.onerror = function () { fin(null); };
+      } catch (e) { fin(null); }
+    });
+    return HL.cache._p;
+  },
+  req: function (mode, fn) {
+    return HL.cache.open().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (res) {
+        try {
+          var q = fn(db.transaction('l', mode).objectStore('l'));
+          q.onsuccess = function () { res(q.result || null); };
+          q.onerror = function () { res(null); };
+        } catch (e) { res(null); }
+      });
+    });
+  },
+  get: function (key) { return HL.cache.req('readonly', function (st) { return st.get(key); }); },
+  put: function (key, val) { return HL.cache.req('readwrite', function (st) { return st.put({ t: Date.now(), cats: val.cats, items: val.items }, key); }); },
+  drop: function (accId) { ['live', 'vod', 'series'].forEach(function (k) { HL.cache.req('readwrite', function (st) { return st['delete'](accId + ':' + k); }); }); }
+};
+
+/* ---------- viewer profiles (up to 5, each with its own favorites and watching list) ---------- */
+HL.prof = {
+  colors: ['#d9a521', '#e5484d', '#3e8ef7', '#2fb36d', '#9b5de5', '#f28c28'],
+  list: function () { var l = HL.store.get('profiles', null); return (l && l.length) ? l : [{ id: 'p1', name: 'أنا', c: 0 }]; },
+  save: function (l) { HL.store.set('profiles', l); },
+  cur: function () {
+    var id = HL.store.get('profile', 'p1'), l = HL.prof.list();
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return l[0];
+  },
+  use: function (id) { HL.store.set('profile', id); },
+  sfx: function () { var c = HL.prof.cur(); return c.id === 'p1' ? '' : '_' + c.id; },
+  add: function (name, c) {
+    var l = HL.prof.list(); if (l.length >= 5) return null;
+    var p = { id: 'p' + Date.now().toString(36), name: name, c: c };
+    l.push(p); HL.prof.save(l); return p;
+  },
+  edit: function (id, name, c) { var l = HL.prof.list(); l.forEach(function (p) { if (p.id === id) { p.name = name; p.c = c; } }); HL.prof.save(l); },
+  remove: function (id) {
+    var l = HL.prof.list().filter(function (p) { return p.id !== id; });
+    HL.prof.save(l);
+    if (HL.store.get('profile', 'p1') === id) HL.prof.use(l[0].id);
+  },
+  letter: function (n) { n = (n || '؟').trim(); if (/^ال/.test(n) && n.length > 2) n = n.slice(2); return n.charAt(0) || '؟'; },
+  avatar: function (p, cls) {
+    var col = HL.prof.colors[p.c || 0] || HL.prof.colors[0];
+    return '<span class="pav ' + (cls || '') + '" style="background:' + col + '">' + HL.esc(HL.prof.letter(p.name)) + '</span>';
   }
 };
 
 /* ---------- favorites & continue watching (per account) ---------- */
 HL.fav = {
-  key: function () { var a = HL.api.acc(); return 'fav_' + (a ? a.id : 'x'); },
+  key: function () { var a = HL.api.acc(); return 'fav_' + (a ? a.id : 'x') + HL.prof.sfx(); },
   all: function () { return HL.store.get(HL.fav.key(), []); },
   has: function (it) { var k = it.k + ':' + it.id; return HL.fav.all().some(function (f) { return f.key === k; }); },
   toggle: function (it) {
@@ -244,7 +334,7 @@ HL.fav = {
   }
 };
 HL.recent = {
-  key: function () { var a = HL.api.acc(); return 'recent_' + (a ? a.id : 'x'); },
+  key: function () { var a = HL.api.acc(); return 'recent_' + (a ? a.id : 'x') + HL.prof.sfx(); },
   all: function () { return HL.store.get(HL.recent.key(), []); },
   get: function (key) { var l = HL.recent.all(); for (var i = 0; i < l.length; i++) if (l[i].key === key) return l[i]; return null; },
   put: function (e) {
@@ -252,5 +342,6 @@ HL.recent = {
     e.ts = Date.now(); list.unshift(e); HL.store.set(HL.recent.key(), list.slice(0, 60));
   },
   remove: function (key) { HL.store.set(HL.recent.key(), HL.recent.all().filter(function (x) { return x.key !== key; })); },
-  lastLive: function () { var l = HL.store.get('lastLive_' + (HL.api.acc() || {}).id, null); return l; }
+  llKey: function () { return 'lastLive_' + (HL.api.acc() || {}).id + HL.prof.sfx(); },
+  lastLive: function () { return HL.store.get(HL.recent.llKey(), null); }
 };

@@ -230,7 +230,10 @@ HL.screens.home = {
     var t = function (id, ico, name, sub, cls) {
       return '<button class="tile f ' + (cls || '') + '" data-go="' + id + '"><span class="ti">' + ico + '</span><span class="tn">' + name + '</span>' + (sub ? '<span class="ts">' + sub + '</span>' : '') + '</button>';
     };
-    this.el.innerHTML = HL.ui.top('IPTV PLAYER', licChip) +
+    var pr = HL.prof.cur();
+    var topBtns = '<button class="chip f acc tbtn-upd" data-a="upd">' + HL.ico.refresh + '<span>تحديث</span></button>' +
+      '<button class="chip f acc tbtn-prof" data-a="prof">' + HL.prof.avatar(pr, 'sm') + '<span>' + HL.esc(pr.name) + '</span></button>';
+    this.el.innerHTML = HL.ui.top('IPTV PLAYER', topBtns + licChip) +
       '<div class="home scroller" data-margin="80">' +
       '<div class="hero-tiles">' +
       t('live', HL.ico.live, 'بث مباشر', 'كل القنوات', 'big t-live default') +
@@ -248,6 +251,9 @@ HL.screens.home = {
     var me = this;
     this.el.onclick = function (e) {
       var b = e.target.closest('[data-go]'); if (b) return me.go(b.getAttribute('data-go'));
+      var t = e.target.closest('[data-a]');
+      if (t && t.getAttribute('data-a') === 'upd') return HL.app.refresh();
+      if (t && t.getAttribute('data-a') === 'prof') return HL.screen.go('profiles', {});
       var r = e.target.closest('[data-r]'); if (r) HL.screens.recent.resume(HL.recent.get(r.getAttribute('data-r')));
     };
     this.cont();
@@ -739,7 +745,9 @@ HL.screens.settings = {
       row('lic', HL.ico.key, 'التفعيل', lic.exp ? (lic.exp - Date.now() > 3650 * 864e5 ? 'دائم' : 'لين ' + HL.fmtDate(lic.exp)) : 'دائم') +
       row('fmt', HL.ico.live, 'صيغة البث المباشر', s.liveFormat === 'ts' ? 'TS (MPEG-TS)' : 'HLS (m3u8)') +
       row('adult', HL.ico.info, 'إخفاء أقسام الكبار', s.hideAdult ? 'مخفية ✓' : 'ظاهرة') +
-      row('refresh', HL.ico.refresh, 'تحديث القوائم من السيرفر', '') +
+      row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
+      row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
+      (HL.apk ? row('vplayer', HL.ico.movie, 'مشغّل الأفلام', s.vplayer === 'ext' ? 'برنامج تاني (VLC)' : 'التطبيق') : '') +
       row('about', HL.ico.wa, 'عن التطبيق والدعم', HL_CONFIG.shopName) +
       '</div></div>';
     var me = this;
@@ -754,7 +762,9 @@ HL.screens.settings = {
         if (HL.settings().hideAdult) HL.modal.confirm('إظهار أقسام الكبار', 'متأكد تبي تظهر أقسام الكبار؟', 'إظهار', function () { HL.saveSetting('hideAdult', false); HL.db.reset(); me.render(); HL.nav.focus(HL.$('[data-a=adult]', me.el), true); });
         else { HL.saveSetting('hideAdult', true); HL.db.reset(); me.render(); HL.nav.focus(HL.$('[data-a=adult]', me.el), true); }
       }
-      if (act === 'refresh') { HL.db.reset(); HL.toast('تم — القوائم تتحدث لما تفتح القسم'); HL.db.load('live').catch(function () { }); }
+      if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
+      if (act === 'profiles') HL.screen.go('profiles', {});
+      if (act === 'vplayer') { HL.saveSetting('vplayer', HL.settings().vplayer === 'ext' ? 'app' : 'ext'); me.render(); HL.nav.focus(HL.$('[data-a=vplayer]', me.el), true); }
       if (act === 'about') me.about();
     };
   },
@@ -793,5 +803,62 @@ HL.screens.settings = {
       '<div class="shop">' + HL.ico.wa + '<span dir="ltr">' + HL_CONFIG.shopPhone + '</span></div></div><div class="qr">' + HL.qr(wa, 4) + '</div></div>' +
       '<div class="mbtns"><button class="btn gold f default" data-x>تمام</button></div>');
     HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); };
+  }
+};
+
+/* ================= profiles (مين يتفرج؟) ================= */
+HL.screens.profiles = {
+  render: function () {
+    var l = HL.prof.list(), cur = HL.prof.cur(), edit = this.edit;
+    var h = HL.ui.top('الملفات') + '<div class="profpage"><h2 class="whot">' + (edit ? 'اختار الملف اللي تبي تعدّله' : 'مين يتفرج؟') + '</h2><div class="profs">';
+    l.forEach(function (p) {
+      h += '<button class="ptile f' + (p.id === cur.id && !edit ? ' default' : '') + '" data-p="' + p.id + '" data-group="profs">' + HL.prof.avatar(p, 'big') +
+        (edit ? '<span class="pedit">' + HL.ico.edit + '</span>' : '') + '<span class="pnm">' + HL.esc(p.name) + '</span></button>';
+    });
+    if (l.length < 5) h += '<button class="ptile add f" data-p="+" data-group="profs"><span class="pav big addav">' + HL.ico.plus + '</span><span class="pnm">إضافة ملف</span></button>';
+    h += '</div><div class="mbtns"><button class="btn f' + (edit ? ' default' : '') + '" data-a="edit">' + (edit ? HL.ico.check + ' خلاص' : HL.ico.edit + ' تعديل الملفات') + '</button></div></div>';
+    this.el.innerHTML = h;
+    var me = this;
+    this.el.onclick = function (e) {
+      var b = e.target.closest('[data-p]');
+      if (b) {
+        var id = b.getAttribute('data-p');
+        if (id === '+') return me.form(null);
+        var p = HL.prof.list().filter(function (x) { return x.id === id; })[0];
+        if (me.edit) return me.form(p);
+        HL.prof.use(id); HL.screen.reset('home'); HL.toast('أهلاً ' + p.name);
+        return;
+      }
+      var a = e.target.closest('[data-a=edit]');
+      if (a) { me.edit = !me.edit; me.render(); HL.nav.cur = null; HL.nav.first(); }
+    };
+  },
+  show: function () { this.render(); },
+  form: function (p) {
+    var me = this, c = p ? (p.c || 0) : (HL.prof.list().length % HL.prof.colors.length), many = HL.prof.list().length > 1;
+    var cols = HL.prof.colors.map(function (col, i) { return '<button class="pcol f' + (i === c ? ' sel' : '') + '" data-c="' + i + '" style="background:' + col + '"></button>'; }).join('');
+    var m = HL.modal.open('<div class="mtitle">' + (p ? 'تعديل الملف' : 'ملف جديد') + '</div>' +
+      '<div class="form pform"><label>الاسم<input class="in f" id="pf-name" maxlength="14" value="' + HL.esc(p ? p.name : '') + '" placeholder="مثلاً: الصغار"></label>' +
+      '<div class="plabel">اللون</div><div class="pcols">' + cols + '</div></div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-s>' + HL.ico.check + ' حفظ</button>' +
+      (p && many ? '<button class="btn danger f" data-d>' + HL.ico.trash + ' حذف</button>' : '') +
+      '<button class="btn f" data-x>رجوع</button></div>');
+    HL.$$('.pcol', m.el).forEach(function (b) {
+      b.onclick = function () { HL.$$('.pcol', m.el).forEach(function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); c = +b.getAttribute('data-c'); };
+    });
+    HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); };
+    HL.$('[data-s]', m.el).onclick = function () {
+      var name = HL.$('#pf-name', m.el).value.trim() || ('ملف ' + (HL.prof.list().length + (p ? 0 : 1)));
+      if (p) HL.prof.edit(p.id, name, c); else HL.prof.add(name, c);
+      HL.modal.close(m); me.render(); HL.nav.cur = null; HL.nav.first();
+    };
+    var d = HL.$('[data-d]', m.el);
+    if (d) d.onclick = function () {
+      HL.modal.close(m);
+      HL.modal.confirm('حذف الملف', 'تبي تحذف ملف «' + p.name + '»؟ المفضلة وكمّل المشاهدة متاعه ينحذفو.', 'حذف', function () {
+        HL.accounts.list().forEach(function (a) { HL.store.del('fav_' + a.id + '_' + p.id); HL.store.del('recent_' + a.id + '_' + p.id); HL.store.del('lastLive_' + a.id + '_' + p.id); });
+        HL.prof.remove(p.id); me.render(); HL.nav.cur = null; HL.nav.first();
+      });
+    };
   }
 };
