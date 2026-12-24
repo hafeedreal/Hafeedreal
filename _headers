@@ -7,3 +7,6 @@
 /*.wgt
   Content-Type: application/octet-stream
   Content-Disposition: attachment
+/version.json
+  Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
