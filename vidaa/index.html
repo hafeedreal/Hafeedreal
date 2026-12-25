@@ -9,7 +9,7 @@
 <script>
 /* self-update: a newer copy of the app downloaded from the site is used instead of the one inside the package */
 (function () {
-  var B = '3.1.8';
+  var B = '3.1.9';
   function newer(a, b) { a = String(a).split('.'); b = String(b).split('.'); for (var i = 0; i < Math.max(a.length, b.length); i++) { var x = +a[i] || 0, y = +b[i] || 0; if (x !== y) return x > y; } return false; }
   var o = null;
   try {
@@ -24,6 +24,15 @@
   window.HL_OTA = o; window.HL_BUILTIN = B; window.HL_NEWER = newer;
   if (o) document.write('<style>' + o.css.replace(/<\/style/gi, '') + '</style>');
   else document.write('<link rel="stylesheet" href="css/app.css">');
+})();
+/* apply the saved appearance theme before first paint (no flash of the wrong colors) */
+(function () {
+  try {
+    var s = JSON.parse(localStorage.getItem('hl_settings') || '{}');
+    var map = { 'oled-gold': 't-oled', 'oled-blue': 't-oled a-blue', 'oled-red': 't-oled a-red', 'oled-green': 't-oled a-green', 'oled-purple': 't-oled a-purple', 'oled-mono': 't-oled a-mono' };
+    var c = map[s.theme];
+    if (c) document.documentElement.className += ' ' + c;
+  } catch (e) { }
 })();
 </script>
 </head>

@@ -1,6 +1,7 @@
 /* Hafeed Lwila IPTV — start up and remote control */
 HL.app = {
   start: function () {
+    HL.applyTheme();
     HL.app.registerKeys();
     document.addEventListener('keydown', HL.app.onKey, true);
     document.addEventListener('mouseover', function (e) {

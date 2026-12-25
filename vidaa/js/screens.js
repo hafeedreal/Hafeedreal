@@ -798,6 +798,7 @@ HL.screens.settings = {
       row('lic', HL.ico.key, 'التفعيل', lic.exp ? (lic.exp - Date.now() > 3650 * 864e5 ? 'دائم' : 'لين ' + HL.fmtDate(lic.exp)) : 'دائم') +
       row('fmt', HL.ico.live, 'صيغة البث المباشر', s.liveFormat === 'ts' ? 'TS (MPEG-TS)' : 'HLS (m3u8)') +
       row('adult', HL.ico.info, 'إخفاء أقسام الكبار', s.hideAdult ? 'مخفية ✓' : 'ظاهرة') +
+      row('theme', HL.ico.movie, 'مظهر التطبيق', HL.theme().name) +
       row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
       row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
 
@@ -818,9 +819,34 @@ HL.screens.settings = {
       }
       if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
       if (act === 'profiles') HL.screen.go('profiles', {});
+      if (act === 'theme') me.themePicker();
       if (act === 'appupd') { HL.toast('يشوف في التحديث…', 1500); location.href = 'hl://checkupdate'; }
       if (act === 'about') me.about();
     };
+  },
+  themePicker: function () {
+    var me = this, cur = HL.theme().id;
+    var sw = HL.themes.map(function (t) {
+      return '<button class="thtile f' + (t.id === cur ? ' sel' : '') + '" data-t="' + t.id + '" data-group="themes">' +
+        '<span class="thprev" style="background:' + t.bg + '"><span class="thdot" style="background:' + t.acc + '"></span>' +
+        '<span class="thbar" style="background:' + t.acc + '"></span><span class="thbar2"></span></span>' +
+        '<span class="thn">' + t.name + (t.id === cur ? ' ✓' : '') + '</span></button>';
+    }).join('');
+    var m = HL.modal.open('<div class="mtitle">' + HL.ico.movie + ' مظهر التطبيق</div>' +
+      '<div class="mtext" style="margin-bottom:1.6rem">اختار اللون. الأسود الخالص أفضل لشاشات OLED، ويبان أنيق حتى في العادية والميني-ليد.</div>' +
+      '<div class="themes">' + sw + '</div>' +
+      '<div class="mbtns"><button class="btn f" data-x>رجوع</button></div>');
+    HL.$$('.thtile', m.el).forEach(function (b) {
+      b.onclick = function () {
+        HL.applyTheme(b.getAttribute('data-t'));
+        HL.modal.close(m);
+        me.render();
+        HL.nav.focus(HL.$('[data-a=theme]', me.el), true);
+        HL.toast('تم تغيير المظهر ✓', 1500);
+      };
+    });
+    HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); };
+    HL.nav.cur = null; HL.nav.first();
   },
   show: function () { var a = HL.nav.cur && HL.nav.cur.getAttribute('data-a'); this.render(); if (a) HL.nav.focus(HL.$('[data-a=' + a + ']', this.el), true); },
   subInfo: function () {

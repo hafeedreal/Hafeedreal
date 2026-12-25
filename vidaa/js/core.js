@@ -104,6 +104,29 @@ HL.settings = function () {
 };
 HL.saveSetting = function (k, v) { var s = HL.settings(); s[k] = v; HL.store.set('settings', s); };
 
+/* ---------- appearance themes (OLED pure-black + accent colors) ---------- */
+HL.themes = [
+  { id: 'gold', name: 'ذهبي كلاسيك', cls: '', bg: '#0b0a0e', acc: '#f3b21b' },
+  { id: 'oled-gold', name: 'أسود وذهبي', cls: 't-oled', bg: '#000000', acc: '#f3b21b' },
+  { id: 'oled-blue', name: 'أسود وأزرق', cls: 't-oled a-blue', bg: '#000000', acc: '#2f6dff' },
+  { id: 'oled-red', name: 'أسود وأحمر', cls: 't-oled a-red', bg: '#000000', acc: '#e5484d' },
+  { id: 'oled-green', name: 'أسود وأخضر', cls: 't-oled a-green', bg: '#000000', acc: '#11a357' },
+  { id: 'oled-purple', name: 'أسود وبنفسجي', cls: 't-oled a-purple', bg: '#000000', acc: '#8b3dff' },
+  { id: 'oled-mono', name: 'أسود خالص', cls: 't-oled a-mono', bg: '#000000', acc: '#ffffff' }
+];
+HL.theme = function () {
+  var id = HL.settings().theme || 'gold';
+  for (var i = 0; i < HL.themes.length; i++) if (HL.themes[i].id === id) return HL.themes[i];
+  return HL.themes[0];
+};
+HL.applyTheme = function (id) {
+  if (id) HL.saveSetting('theme', id);
+  var t = HL.theme(), h = document.documentElement;
+  h.className = h.className.replace(/\b(t-oled|a-red|a-blue|a-green|a-purple|a-mono)\b/g, '').replace(/\s+/g, ' ').trim();
+  if (t.cls) h.className += ' ' + t.cls;
+  try { var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t.bg; } catch (e) { }
+};
+
 /* ---------- network ---------- */
 /* inside the iPhone app the requests go through the app itself (no browser limits on other servers) */
 HL._net = { n: 0, cb: {} };

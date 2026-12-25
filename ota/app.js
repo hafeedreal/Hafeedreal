@@ -1,7 +1,7 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.1.8',
+  version: '3.1.9',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',
@@ -123,6 +123,29 @@ HL.settings = function () {
   return Object.assign({ hideAdult: true, liveFormat: 'm3u8', clock24: true }, HL.store.get('settings', {}));
 };
 HL.saveSetting = function (k, v) { var s = HL.settings(); s[k] = v; HL.store.set('settings', s); };
+
+/* ---------- appearance themes (OLED pure-black + accent colors) ---------- */
+HL.themes = [
+  { id: 'gold', name: 'ذهبي كلاسيك', cls: '', bg: '#0b0a0e', acc: '#f3b21b' },
+  { id: 'oled-gold', name: 'أسود وذهبي', cls: 't-oled', bg: '#000000', acc: '#f3b21b' },
+  { id: 'oled-blue', name: 'أسود وأزرق', cls: 't-oled a-blue', bg: '#000000', acc: '#2f6dff' },
+  { id: 'oled-red', name: 'أسود وأحمر', cls: 't-oled a-red', bg: '#000000', acc: '#e5484d' },
+  { id: 'oled-green', name: 'أسود وأخضر', cls: 't-oled a-green', bg: '#000000', acc: '#11a357' },
+  { id: 'oled-purple', name: 'أسود وبنفسجي', cls: 't-oled a-purple', bg: '#000000', acc: '#8b3dff' },
+  { id: 'oled-mono', name: 'أسود خالص', cls: 't-oled a-mono', bg: '#000000', acc: '#ffffff' }
+];
+HL.theme = function () {
+  var id = HL.settings().theme || 'gold';
+  for (var i = 0; i < HL.themes.length; i++) if (HL.themes[i].id === id) return HL.themes[i];
+  return HL.themes[0];
+};
+HL.applyTheme = function (id) {
+  if (id) HL.saveSetting('theme', id);
+  var t = HL.theme(), h = document.documentElement;
+  h.className = h.className.replace(/\b(t-oled|a-red|a-blue|a-green|a-purple|a-mono)\b/g, '').replace(/\s+/g, ' ').trim();
+  if (t.cls) h.className += ' ' + t.cls;
+  try { var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t.bg; } catch (e) { }
+};
 
 /* ---------- network ---------- */
 /* inside the iPhone app the requests go through the app itself (no browser limits on other servers) */
@@ -2102,6 +2125,7 @@ HL.screens.settings = {
       row('lic', HL.ico.key, 'التفعيل', lic.exp ? (lic.exp - Date.now() > 3650 * 864e5 ? 'دائم' : 'لين ' + HL.fmtDate(lic.exp)) : 'دائم') +
       row('fmt', HL.ico.live, 'صيغة البث المباشر', s.liveFormat === 'ts' ? 'TS (MPEG-TS)' : 'HLS (m3u8)') +
       row('adult', HL.ico.info, 'إخفاء أقسام الكبار', s.hideAdult ? 'مخفية ✓' : 'ظاهرة') +
+      row('theme', HL.ico.movie, 'مظهر التطبيق', HL.theme().name) +
       row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
       row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
 
@@ -2122,9 +2146,34 @@ HL.screens.settings = {
       }
       if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
       if (act === 'profiles') HL.screen.go('profiles', {});
+      if (act === 'theme') me.themePicker();
       if (act === 'appupd') { HL.toast('يشوف في التحديث…', 1500); location.href = 'hl://checkupdate'; }
       if (act === 'about') me.about();
     };
+  },
+  themePicker: function () {
+    var me = this, cur = HL.theme().id;
+    var sw = HL.themes.map(function (t) {
+      return '<button class="thtile f' + (t.id === cur ? ' sel' : '') + '" data-t="' + t.id + '" data-group="themes">' +
+        '<span class="thprev" style="background:' + t.bg + '"><span class="thdot" style="background:' + t.acc + '"></span>' +
+        '<span class="thbar" style="background:' + t.acc + '"></span><span class="thbar2"></span></span>' +
+        '<span class="thn">' + t.name + (t.id === cur ? ' ✓' : '') + '</span></button>';
+    }).join('');
+    var m = HL.modal.open('<div class="mtitle">' + HL.ico.movie + ' مظهر التطبيق</div>' +
+      '<div class="mtext" style="margin-bottom:1.6rem">اختار اللون. الأسود الخالص أفضل لشاشات OLED، ويبان أنيق حتى في العادية والميني-ليد.</div>' +
+      '<div class="themes">' + sw + '</div>' +
+      '<div class="mbtns"><button class="btn f" data-x>رجوع</button></div>');
+    HL.$$('.thtile', m.el).forEach(function (b) {
+      b.onclick = function () {
+        HL.applyTheme(b.getAttribute('data-t'));
+        HL.modal.close(m);
+        me.render();
+        HL.nav.focus(HL.$('[data-a=theme]', me.el), true);
+        HL.toast('تم تغيير المظهر ✓', 1500);
+      };
+    });
+    HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); };
+    HL.nav.cur = null; HL.nav.first();
   },
   show: function () { var a = HL.nav.cur && HL.nav.cur.getAttribute('data-a'); this.render(); if (a) HL.nav.focus(HL.$('[data-a=' + a + ']', this.el), true); },
   subInfo: function () {
@@ -2247,6 +2296,7 @@ HL.recent.ask = function (r, changed) {
 /* Hafeed Lwila IPTV — start up and remote control */
 HL.app = {
   start: function () {
+    HL.applyTheme();
     HL.app.registerKeys();
     document.addEventListener('keydown', HL.app.onKey, true);
     document.addEventListener('mouseover', function (e) {
