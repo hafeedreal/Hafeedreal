@@ -1,6 +1,7 @@
 /* Hafeed Lwila IPTV — start up and remote control */
 HL.app = {
   start: function () {
+    HL.applyTheme();
     HL.app.registerKeys();
     document.addEventListener('keydown', HL.app.onKey, true);
     document.addEventListener('mouseover', function (e) {
@@ -155,7 +156,7 @@ HL.app = {
 HL.ota = {
   base: 'https://hafeedtv.pages.dev/ota/',
   check: function () {
-    if (!window.HL_NEWER) return;
+    if (!window.HL_NEWER || /^https?:/.test(location.protocol)) return;  /* the site copy is always the newest */
     HL.http(HL.ota.base + 'version.json?t=' + Date.now(), { timeout: 15000 }).then(function (r) {
       if (!r || !r.v || !HL_NEWER(r.v, HL_CONFIG.version)) return;
       var ls = localStorage;
