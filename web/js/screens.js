@@ -37,7 +37,7 @@ HL.ui = {
   cats: function (cats, extra) {
     var h = '';
     (extra || []).forEach(function (c) { h += '<button class="cat f' + (c.cls ? ' ' + c.cls : '') + '" data-cat="' + HL.esc(c.id) + '" data-group="cats"><span class="cn">' + c.name + '</span><span class="cc">' + (c.count == null ? '' : c.count) + '</span></button>'; });
-    cats.forEach(function (c) { h += '<button class="cat f" data-cat="' + HL.esc(c.id) + '" data-group="cats"><span class="cn">' + HL.esc(c.name) + '</span><span class="cc">' + c.count + '</span></button>'; });
+    cats.forEach(function (c) { h += '<button class="cat f" data-cat="' + HL.esc(c.id) + '" data-group="cats"><span class="cn">' + HL.esc(c.name) + '</span><span class="cc">' + (c.count == null ? '' : c.count) + '</span></button>'; });
     return h;
   },
   poster: function (it, i, extra) {
@@ -435,8 +435,9 @@ HL.screens.grid = {
   draw: function () {
     var d = this.d, me = this, kind = this.params.kind;
     var favs = HL.fav.all().filter(function (f) { return f.k === kind; });
-    var extra = [{ id: '?', name: HL.ico.search + ' بحث في ' + (kind === 'vod' ? 'الأفلام' : 'المسلسلات'), count: '', cls: 'findc' },
-      { id: '*', name: kind === 'vod' ? 'كل الأفلام' : 'كل المسلسلات', count: d.items.length }];
+    var extra = [{ id: '?', name: HL.ico.search + ' بحث في ' + (kind === 'vod' ? 'الأفلام' : 'المسلسلات'), count: '', cls: 'findc' }];
+    /* lazy (TV): no "all" tile — the whole catalog is too big to load at once; browse by category */
+    if (!d.lazy) extra.push({ id: '*', name: kind === 'vod' ? 'كل الأفلام' : 'كل المسلسلات', count: d.items.length });
     if (favs.length) extra.push({ id: 'fav', name: '★ المفضلة', count: favs.length, cls: 'goldc' });
     this.body.innerHTML = '<div class="grid2"><div class="col cats scroller">' + HL.ui.cats(d.cats, extra) + '</div>' +
       '<div class="col gcol"><div class="colhead"><span class="ctitle"></span><span class="ccount"></span></div><div class="pgrid scroller" data-margin="60"></div></div></div>';
@@ -447,8 +448,10 @@ HL.screens.grid = {
       c.onclick = function () { me.showCat(c.getAttribute('data-cat'), c); var f = HL.$('.poster', me.grid); if (f) HL.nav.focus(f); };
     });
     this.grid.onclick = function (e) { var b = e.target.closest('.poster'); if (b) HL.open(me.list[+b.getAttribute('data-i')]); };
-    var first = HL.$('.cat[data-cat="*"]', this.catsEl);
-    this.showCat('*', first); HL.nav.focus(first, true);
+    /* first tile: "all" normally, or the first real category in lazy (TV) mode */
+    var first = HL.$('.cat[data-cat="*"]', this.catsEl) || HL.$('.cat:not(.findc)', this.catsEl);
+    var fid = first ? first.getAttribute('data-cat') : '*';
+    this.showCat(fid, first); HL.nav.focus(first, true);
   },
   search: function (catEl) {
     var me = this, kind = this.params.kind;
@@ -462,16 +465,32 @@ HL.screens.grid = {
   },
   showCat: function (id, catEl) {
     if (this.curCat === id) return;
-    var d = this.d, kind = this.params.kind, list;
+    var d = this.d, kind = this.params.kind, me = this;
+    this.curCat = id;
+    HL.$$('.cat.active', this.catsEl).forEach(function (x) { x.classList.remove('active'); });
+    if (catEl) catEl.classList.add('active');
+    HL.$('.ctitle', this.body).textContent = catEl ? HL.$('.cn', catEl).textContent : '';
+    /* lazy (TV): fetch this category's movies on demand */
+    var real = id !== '*' && id !== 'fav' && id.charAt(0) !== '?';
+    if (d.lazy && real && !d.loaded[id]) {
+      HL.$('.ccount', this.body).textContent = '';
+      HL.loading(this.grid, 'لحظة…');
+      HL.db.loadCat(d, id).then(function () {
+        if (me.curCat !== id || !document.body.contains(me.grid)) return;
+        me.renderCat(id, HL.ui.sorted(d.byCat[id] || [], me.sort));
+      }, function (e) { if (me.curCat === id) HL.errBox(me.grid, HL.netMsg(e), function () { me.curCat = null; me.showCat(id, catEl); }); });
+      return;
+    }
+    var list;
     if (id === '*') list = d.items;
     else if (id.charAt(0) === '?') list = this.found || [];
     else if (id === 'fav') list = HL.fav.all().filter(function (f) { return f.k === kind; }).map(function (f) { return d.byId[f.id] || f; });
     else list = d.byCat[id] || [];
-    list = HL.ui.sorted(list, this.sort);
-    this.curCat = id; this.list = list;
-    HL.$$('.cat.active', this.catsEl).forEach(function (x) { x.classList.remove('active'); });
-    if (catEl) catEl.classList.add('active');
-    HL.$('.ctitle', this.body).textContent = catEl ? HL.$('.cn', catEl).textContent : '';
+    this.renderCat(id, HL.ui.sorted(list, this.sort));
+  },
+  renderCat: function (id, list) {
+    var kind = this.params.kind;
+    this.list = list;
     HL.$('.ccount', this.body).textContent = list.length + (kind === 'vod' ? ' فيلم' : ' مسلسل');
     this.grid.scrollTop = 0;
     HL.lazy(this.grid, list, HL.ui.poster, 42);

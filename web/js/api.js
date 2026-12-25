@@ -190,10 +190,45 @@ HL.db = {
     return { kind: kind, cats: cats, items: items, byCat: byCat, byId: byId };
   },
   stamp: function () { var a = HL.api.acc(); return a ? HL.store.get('upd_' + a.id, 0) : 0; },
+  mapItem: function (kind, s, i) {
+    if (kind === 'live') return { k: 'live', id: s.stream_id, num: +s.num || i + 1, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), epg: s.epg_channel_id || '', archive: +s.tv_archive || 0 };
+    if (kind === 'vod') return { k: 'vod', id: s.stream_id, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), rating: s.rating || '', ext: s.container_extension || 'mp4', added: +s.added || 0 };
+    return { k: 'series', id: s.series_id, name: String(s.name || '').trim(), logo: s.cover || '', cat: String(s.category_id), rating: s.rating || '', plot: s.plot || '', year: (s.releaseDate || s.release_date || '').slice(0, 4), added: +s.last_modified || 0 };
+  },
+  mapItems: function (kind, raw) { return (Array.isArray(raw) ? raw : []).map(function (s, i) { return HL.db.mapItem(kind, s, i); }); },
+  /* TV + big catalogs: load category names only; each category's movies are fetched when it's opened */
+  lazyOn: function (kind) { return HL.tv && (kind === 'vod' || kind === 'series') && (HL.api.acc() || {}).type !== 'm3u'; },
+  loadLazy: function (kind) {
+    var ca = { vod: 'get_vod_categories', series: 'get_series_categories' }[kind], hide = HL.settings().hideAdult;
+    return HL.api.call(ca).then(function (r) {
+      var cats = (Array.isArray(r) ? r : []).map(function (c) { return { id: String(c.category_id), name: String(c.category_name || '').trim() }; });
+      if (hide) cats = cats.filter(function (c) { return !HL.db.adult(c.name); });
+      return { kind: kind, cats: cats, items: [], byCat: {}, byId: {}, lazy: true, loaded: {}, _p: {} };
+    });
+  },
+  loadCat: function (d, catId) {
+    if (d.loaded[catId]) return Promise.resolve(d.byCat[catId] || []);
+    if (d._p[catId]) return d._p[catId];
+    var kind = d.kind, sa = { vod: 'get_vod_streams', series: 'get_series' }[kind], hide = HL.settings().hideAdult;
+    var cn = ''; for (var i = 0; i < d.cats.length; i++) if (d.cats[i].id === catId) { cn = d.cats[i].name; break; }
+    var p = HL.api.call(sa, { category_id: catId }).then(function (raw) {
+      var items = HL.db.mapItems(kind, raw);
+      if (hide) items = items.filter(function (it) { return !HL.db.adult(it.name); });
+      items.forEach(function (it) { it.catName = cn; if (!d.byId[it.id]) { d.byId[it.id] = it; d.items.push(it); } });
+      d.byCat[catId] = items; d.loaded[catId] = true;
+      return items;
+    });
+    d._p[catId] = p; p.then(function () { delete d._p[catId]; }, function () { delete d._p[catId]; });
+    return p;
+  },
   load: function (kind) {
     if (HL.db.data[kind]) return Promise.resolve(HL.db.data[kind]);
     if (HL.db.pending[kind]) return HL.db.pending[kind];
     var a = HL.api.acc(), key = a.id + ':' + kind;
+    if (HL.db.lazyOn(kind)) {
+      HL.db.pending[kind] = HL.db.loadLazy(kind).then(function (d) { HL.db.data[kind] = d; delete HL.db.pending[kind]; return d; }, function (e) { delete HL.db.pending[kind]; throw e; });
+      return HL.db.pending[kind];
+    }
     /* lists are kept on the device: opening the app is quick, the server is asked only on "تحديث" (or the very first time) */
     var p = HL.cache.get(key).then(function (c) {
       if (c && c.cats && c.items) return c;
@@ -207,16 +242,18 @@ HL.db = {
   },
   /* fetch everything again from the server (the "تحديث" button) */
   refresh: function (step) {
-    var a = HL.api.acc(), kinds = ['live', 'vod', 'series'], i = 0, got = {};
+    var a = HL.api.acc(), i = 0, got = {};
+    /* on TV, movies & series load per-category on their own, so refresh only pulls the (single) live list and clears the rest to reload fresh */
+    var full = (a.type === 'm3u') ? ['live', 'vod', 'series'] : (HL.tv ? ['live'] : ['live', 'vod', 'series']);
     HL.db.m3uRaw = null;
     function next() {
-      if (i >= kinds.length) {
+      if (i >= full.length) {
         HL.db.data = {}; HL.db.pending = {}; HL.db.m3uRaw = null;
-        kinds.forEach(function (k) { HL.db.data[k] = HL.db.build(k, got[k].cats, got[k].items); });
+        full.forEach(function (k) { HL.db.data[k] = HL.db.build(k, got[k].cats, got[k].items); });
         HL.store.set('upd_' + a.id, Date.now());
         return Promise.resolve();
       }
-      var k = kinds[i++]; if (step) step(k, i, kinds.length);
+      var k = full[i++]; if (step) step(k, i, full.length);
       return HL.db.fetch(k).then(function (r) { got[k] = r; return HL.cache.put(a.id + ':' + k, r); }).then(next);
     }
     return next();
@@ -228,13 +265,7 @@ HL.db = {
     var sa = { live: 'get_live_streams', vod: 'get_vod_streams', series: 'get_series' }[kind];
     return Promise.all([HL.api.call(ca), HL.api.call(sa)]).then(function (r) {
       var cats = (Array.isArray(r[0]) ? r[0] : []).map(function (c) { return { id: String(c.category_id), name: String(c.category_name || '').trim() }; });
-      var raw = Array.isArray(r[1]) ? r[1] : [];
-      var items = raw.map(function (s, i) {
-        if (kind === 'live') return { k: 'live', id: s.stream_id, num: +s.num || i + 1, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), epg: s.epg_channel_id || '', archive: +s.tv_archive || 0 };
-        if (kind === 'vod') return { k: 'vod', id: s.stream_id, name: String(s.name || '').trim(), logo: s.stream_icon || '', cat: String(s.category_id), rating: s.rating || '', ext: s.container_extension || 'mp4', added: +s.added || 0 };
-        return { k: 'series', id: s.series_id, name: String(s.name || '').trim(), logo: s.cover || '', cat: String(s.category_id), rating: s.rating || '', plot: s.plot || '', year: (s.releaseDate || s.release_date || '').slice(0, 4), added: +s.last_modified || 0 };
-      });
-      return { cats: cats, items: items };
+      return { cats: cats, items: HL.db.mapItems(kind, r[1]) };
     });
   },
   loadM3u: function (kind) {
@@ -276,11 +307,14 @@ HL.cache = {
     return HL.cache.open().then(function (db) {
       if (!db) return null;
       return new Promise(function (res) {
+        /* some old TV browsers never fire the request callbacks — never let it hang the app */
+        var done = false, fin = function (v) { if (!done) { done = true; res(v); } };
+        setTimeout(function () { fin(null); }, 5000);
         try {
           var q = fn(db.transaction('l', mode).objectStore('l'));
-          q.onsuccess = function () { res(q.result || null); };
-          q.onerror = function () { res(null); };
-        } catch (e) { res(null); }
+          q.onsuccess = function () { fin(q.result || null); };
+          q.onerror = function () { fin(null); };
+        } catch (e) { fin(null); }
       });
     });
   },

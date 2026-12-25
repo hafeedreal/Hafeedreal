@@ -12,7 +12,7 @@ var HL = window.HL = {};
 
 /* on TVs switch to a lighter look (no blur, no shadows, no animations) so the remote feels quick */
 (function () {
-  if (/Web0S|webOS|Tizen|SMART-TV|SmartTV|NetCast|HbbTV|Android|VIDAA|Hisense|HiTV|Opera TV|OMI\//i.test(navigator.userAgent) || /[?&]tv=1/.test(location.search)) document.documentElement.className += ' tv';
+  if (/Web0S|webOS|Tizen|SMART-TV|SmartTV|NetCast|HbbTV|Android|VIDAA|Hisense|HiTV|Opera TV|OMI\//i.test(navigator.userAgent) || /[?&]tv=1/.test(location.search)) { document.documentElement.className += ' tv'; HL.tv = true; }
 })();
 
 /* phones and tablets (touch, not a TV): on-screen back button and tap controls */
