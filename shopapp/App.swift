@@ -15,8 +15,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 class ShopVC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    let home = URL(string: "https://hazzaz-repairs.pages.dev/?app=ios")!
-    let host = "hazzaz-repairs.pages.dev"
+    let home = URL(string: "https://app.hazzaz.ly/?app=ios")!
+    // the first address still works; used on its own if the new domain cannot be found
+    let backup = URL(string: "https://hazzaz-repairs.pages.dev/?app=ios")!
+    let hosts: Set<String> = ["app.hazzaz.ly", "hazzaz-repairs.pages.dev"]
+    var triedBackup = false
     var web: WKWebView!
     let offline = UIView()
     let navy = UIColor(red: 0.06, green: 0.106, blue: 0.176, alpha: 1)
@@ -87,11 +90,18 @@ class ShopVC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
         ])
     }
 
-    @objc func retry() { offline.isHidden = true; web.load(URLRequest(url: web.url ?? home)) }
+    @objc func retry() { offline.isHidden = true; triedBackup = false; web.load(URLRequest(url: web.url ?? home)) }
 
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError error: Error) {
         let e = error as NSError
         if e.code == NSURLErrorCancelled || e.code == 102 { return }
+        let failed = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host
+        let domainProblem = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost, NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate].contains(e.code)
+        if domainProblem && failed == home.host && !triedBackup {
+            triedBackup = true
+            w.load(URLRequest(url: backup))
+            return
+        }
         offline.isHidden = false
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { offline.isHidden = true }
@@ -102,7 +112,7 @@ class ShopVC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
         if #available(iOS 14.5, *), a.shouldPerformDownload { decisionHandler(.download); return }
         guard let u = a.request.url, let s = u.scheme?.lowercased() else { decisionHandler(.allow); return }
         if s == "blob" || s == "data" || s == "about" { decisionHandler(.allow); return }
-        if (s == "http" || s == "https") && (u.host == host || a.targetFrame?.isMainFrame == false) { decisionHandler(.allow); return }
+        if (s == "http" || s == "https") && (hosts.contains(u.host ?? "") || a.targetFrame?.isMainFrame == false) { decisionHandler(.allow); return }
         UIApplication.shared.open(u)
         decisionHandler(.cancel)
     }
@@ -114,7 +124,7 @@ class ShopVC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = a.request.url {
-            if u.host == host { w.load(a.request) } else { UIApplication.shared.open(u) }
+            if hosts.contains(u.host ?? "") { w.load(a.request) } else { UIApplication.shared.open(u) }
         }
         return nil
     }
