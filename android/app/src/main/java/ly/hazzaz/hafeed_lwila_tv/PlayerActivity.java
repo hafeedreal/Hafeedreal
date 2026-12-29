@@ -25,8 +25,12 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.content.res.ColorStateList;
 import android.widget.TextView;
 import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.PlayerView;
@@ -85,6 +89,7 @@ public class PlayerActivity extends Activity {
         note.setVisibility(View.GONE);
         FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         root.addView(note, nl);
+        buildJump(root);
         setContentView(root);
 
         DefaultRenderersFactory rf = new DefaultRenderersFactory(this)
@@ -170,7 +175,82 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    /* the remote: ◀ ▶ jump 10 seconds, OK pauses, ▲ ▼ open the bar; when the bar is open the arrows move between its buttons */
+    /* ---------- moving inside the movie ----------
+       one press = 10 seconds. Keeping the button down moves by time: slow at first, then faster and faster.
+       The film itself jumps once, when the button is released, so the picture and the net are not loaded on every step. */
+    private LinearLayout jBox;
+    private TextView jText;
+    private ProgressBar jProg;
+    private int jDir = 0, jKey = 0;
+    private long jTo, jStart, jLast, jUp;
+    private final Runnable jDone = this::commitJump;
+
+    private void buildJump(FrameLayout root) {
+        float dp = getResources().getDisplayMetrics().density;
+        jBox = new LinearLayout(this);
+        jBox.setOrientation(LinearLayout.VERTICAL);
+        jBox.setBackgroundColor(0xB3000000);
+        jBox.setPadding((int) (40 * dp), (int) (14 * dp), (int) (40 * dp), (int) (22 * dp));
+        jText = new TextView(this);
+        jText.setTextColor(Color.WHITE);
+        jText.setTextSize(26);
+        jText.setGravity(Gravity.CENTER);
+        jText.setTextDirection(View.TEXT_DIRECTION_LTR);
+        jProg = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        jProg.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        jProg.setMax(1000);
+        jProg.setProgressTintList(ColorStateList.valueOf(0xFFF3B21B));
+        jProg.setProgressBackgroundTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        jBox.addView(jText, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, (int) (10 * dp));
+        pl.topMargin = (int) (8 * dp);
+        jBox.addView(jProg, pl);
+        jBox.setVisibility(View.GONE);
+        root.addView(jBox, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
+    private static String clock(long ms) {
+        long s = ms / 1000;
+        return s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+
+    /* seconds of film per second of holding (t in ms); the top speed crosses any film in about 12 seconds */
+    private static double holdSpeed(long t, long durMs) {
+        double top = Math.max(30, Math.min(1200, durMs / 12000.0));
+        return Math.min(top, t < 1000 ? 20 : t < 2500 ? 60 : t < 4000 ? 240 : t < 6000 ? 600 : 1200);
+    }
+
+    private void jump(int dir, int key, KeyEvent e) {
+        long d = player.getDuration();
+        if (d == C.TIME_UNSET || d <= 0) {
+            if (dir < 0) player.seekBack(); else player.seekForward();
+            showBar(false); return;
+        }
+        long n = SystemClock.uptimeMillis();
+        boolean fresh = jDir == 0;
+        boolean held = !fresh && jDir == dir && jKey == key && (e.getRepeatCount() > 0 || (jUp > 0 && n - jUp < 120));
+        if (fresh) { jTo = player.getCurrentPosition(); view.hideController(); view.requestFocus(); jBox.setVisibility(View.VISIBLE); }
+        if (held) jTo += (long) (dir * Math.min(500, n - jLast) * holdSpeed(n - jStart, d));
+        else { jStart = n; jTo += dir * 10000L; }
+        jDir = dir; jKey = key; jLast = n; jUp = 0;
+        jTo = Math.max(0, Math.min(d - 3000, jTo));
+        jText.setText((dir < 0 ? "◀◀  " : "") + clock(jTo) + " / " + clock(d) + (dir > 0 ? "  ▶▶" : ""));
+        jProg.setProgress((int) (jTo * 1000 / d));
+        h.removeCallbacks(jDone); h.postDelayed(jDone, 1200);
+    }
+
+    private void commitJump() {
+        h.removeCallbacks(jDone);
+        if (jDir == 0) return;
+        jDir = 0; jKey = 0; jUp = 0;
+        jBox.setVisibility(View.GONE);
+        if (player == null || done) return;
+        player.seekTo(jTo);
+        showBar(false);
+    }
+
+    /* the remote: ◀ ▶ move, OK pauses, ▲ ▼ open the bar; when the bar is open the arrows move between its buttons */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (player != null && e.getAction() == KeyEvent.ACTION_DOWN) {
@@ -178,10 +258,12 @@ public class PlayerActivity extends Activity {
             View f = getCurrentFocus();
             boolean onPlay = f != null && f.getId() == androidx.media3.ui.R.id.exo_play_pause;
             boolean barOpen = view.isControllerFullyVisible();
+            boolean onBar = f != null && f.getId() == androidx.media3.ui.R.id.exo_progress;
+            if (jDir != 0 && k != jKey) commitJump();
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_REWIND) { player.seekBack(); showBar(false); return true; }
+                if (!barOpen || onPlay || onBar || jDir != 0 || k == KeyEvent.KEYCODE_MEDIA_REWIND) { jump(-1, k, e); return true; }
             } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                if (!barOpen || onPlay || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) { player.seekForward(); showBar(false); return true; }
+                if (!barOpen || onPlay || onBar || jDir != 0 || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) { jump(+1, k, e); return true; }
             } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (!barOpen) { showBar(true); return true; }
             } else if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
@@ -193,6 +275,11 @@ public class PlayerActivity extends Activity {
                 close(); return true;
             }
         }
+        if (e.getAction() == KeyEvent.ACTION_UP && jDir != 0 && e.getKeyCode() == jKey) {
+            jUp = SystemClock.uptimeMillis();
+            h.removeCallbacks(jDone); h.postDelayed(jDone, 350);
+            return true;
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return true;
         return super.dispatchKeyEvent(e);
     }
@@ -200,6 +287,7 @@ public class PlayerActivity extends Activity {
     private void close() {
         if (done) return;
         done = true;
+        if (jDir != 0 && player != null) { jDir = 0; player.seekTo(jTo); }
         h.removeCallbacksAndMessages(null);
         keep(true);
         Intent r = new Intent();

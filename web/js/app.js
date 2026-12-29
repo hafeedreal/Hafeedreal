@@ -147,6 +147,7 @@ HL.app = {
     HL.app.onKey({ keyCode: 27, preventDefault: function () { }, stopPropagation: function () { } });
   },
   androidPause: function () {
+    try { HL.trailer.close(); } catch (e) { }
     var s = HL.screen.top();
     try { if (s && s.name === 'player' && s.v) { s.v.pause(); if (s.mode !== 'live') s.save(); } } catch (e) { }
   },

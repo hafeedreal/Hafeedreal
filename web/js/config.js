@@ -1,12 +1,13 @@
 /* Hafeed Lwila IPTV — settings */
 var HL_CONFIG = {
   name: 'HAFEED LWILA',
-  version: '3.3.0',
+  version: '3.4.0',
   shopName: 'محل الهزاز',
   shopPhone: '0917777697',
   shopWhatsApp: '218917777697',
   linkPage: 'https://hazzaz-repairs.pages.dev/tv/',
   site: 'https://hafeedtv.pages.dev',
+  trailerPage: 'https://tv.hazzaz.ly/t/',
   firebase: {
     apiKey: 'AIzaSyB5_pP7yHO7jCQXVTPBC6-mH0hv5UhcuKI',
     projectId: 'hazzaz-repairs'

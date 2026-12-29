@@ -512,6 +512,54 @@ HL.screens.grid = {
   }
 };
 
+/* ================= trailer (YouTube, through a small page on the site) =================
+   nothing is loaded until the button is pressed; closing removes it completely.
+   The remote always stays with the app: the video frame never takes the focus on a TV. */
+HL.trailer = {
+  m: null,
+  open: function (id, name) {
+    if (HL.trailer.m || !id) return;
+    if (HL.isIOS) { location.href = 'https://www.youtube.com/watch?v=' + id; return; }
+    var touch = /\btouch\b/.test(document.documentElement.className), T = HL.trailer;
+    var m = T.m = HL.modal.open('<div class="trload"><div class="spin"></div></div>', { cls: 'trailer' + (touch ? ' tap' : ''), onKey: T.key, onClose: T.gone });
+    var f = T.f = document.createElement('iframe');
+    f.setAttribute('allow', 'autoplay; encrypted-media');
+    f.setAttribute('frameborder', '0');
+    f.setAttribute('tabindex', '-1');
+    f.src = HL_CONFIG.trailerPage + '?v=' + id + (touch ? '&c=1' : '');
+    HL.$('.mbox', m.el).appendChild(f);
+    T.alive = false;
+    T.t = setTimeout(function () { if (!T.alive) T.fail(); }, 20000);
+    T.g = setInterval(function () { if (!touch && document.activeElement === T.f) { try { T.f.blur(); window.focus(); } catch (e) { } } }, 400);
+    window.addEventListener('message', T.msg);
+    document.addEventListener('visibilitychange', T.vis);
+  },
+  msg: function (e) {
+    var T = HL.trailer; if (!T.f || e.source !== T.f.contentWindow) return;
+    var d = String(e.data || '');
+    if (d === 'hlt:ready') T.alive = true;
+    if (d === 'hlt:playing') { T.alive = true; T.m.el.classList.add('on'); }
+    if (d === 'hlt:muted') HL.toast(T.m.el.classList.contains('tap') ? 'اضغط على الفيديو باش يطلع الصوت' : 'اضغط OK باش يطلع الصوت', 4000);
+    if (d === 'hlt:back' || d === 'hlt:ended') T.close();
+    if (d === 'hlt:error') T.fail();
+  },
+  key: function (a) {
+    if (a === 'back' || a === 'stop') { HL.trailer.close(); return true; }
+    if (a === 'ok' || a === 'playpause' || a === 'play' || a === 'pause') { try { HL.trailer.f.contentWindow.postMessage('hlt:toggle', '*'); } catch (e) { } }
+    return true;
+  },
+  vis: function () { if (document.hidden) HL.trailer.close(); },
+  fail: function () { HL.trailer.close(); HL.toast('التريلر هذا ما يخدمش توا', 3500); },
+  close: function () { if (HL.trailer.m) HL.modal.close(HL.trailer.m); },
+  gone: function () {
+    var T = HL.trailer;
+    clearTimeout(T.t); clearInterval(T.g);
+    window.removeEventListener('message', T.msg); document.removeEventListener('visibilitychange', T.vis);
+    if (T.f) { try { T.f.src = 'about:blank'; } catch (e) { } }
+    T.f = T.m = null;
+  }
+};
+
 /* ================= movie details ================= */
 HL.screens.movie = {
   render: function () {
@@ -532,12 +580,16 @@ HL.screens.movie = {
       HL.$('.dmeta', me.el).innerHTML = (i.rating && +i.rating > 0 ? '<span class="rate">★ ' + (+i.rating).toFixed(1) + '</span>' : '') + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('');
       HL.$('.dplot', me.el).textContent = i.plot || '';
       HL.$('.dcast', me.el).innerHTML = (i.director ? '<b>الإخراج:</b> ' + HL.esc(i.director) + '<br>' : '') + (i.cast ? '<b>التمثيل:</b> ' + HL.esc(String(i.cast).slice(0, 220)) : '');
+      /* slip the trailer button in without redrawing, so the focus stays where it is */
+      if (i.trailer) { me.trailer = i.trailer; var fb = HL.$('.dbtns .favb', me.el); if (fb && !HL.$('[data-a=trailer]', me.el)) fb.insertAdjacentHTML('beforebegin', me.trBtn()); }
     }, function () { HL.$('.dmeta', me.el).innerHTML = ''; });
   },
+  trBtn: function () { return '<button class="btn big f" data-a="trailer">' + HL.ico.movie + ' التريلر</button>'; },
   btns: function () {
     var it = this.params.item, r = HL.recent.get('vod:' + it.id), me = this;
     var h = r && r.pos > 30 ? '<button class="btn gold big f default" data-a="resume">' + HL.ico.play + ' كمّل من ' + HL.fmtTime(r.pos) + '</button><button class="btn big f" data-a="play">' + HL.ico.restart + ' من الأول</button>'
       : '<button class="btn gold big f default" data-a="play">' + HL.ico.play + ' تشغيل</button>';
+    if (this.trailer) h += this.trBtn();
     h += '<button class="btn big f favb' + (HL.fav.has(it) ? ' on' : '') + '" data-a="fav">' + HL.ico.fav + (HL.fav.has(it) ? ' في المفضلة' : ' مفضلة') + '</button>';
     if (r) h += '<button class="btn big f" data-a="unrec">' + HL.ico.trash + ' شيله من كمّل المشاهدة</button>';
     var b = HL.$('.dbtns', this.el); b.innerHTML = h;
@@ -545,6 +597,7 @@ HL.screens.movie = {
       var x = e.target.closest('[data-a]'); if (!x) return;
       var a = x.getAttribute('data-a');
       if (a === 'play') HL.screen.go('player', { item: it });
+      if (a === 'trailer') HL.trailer.open(me.trailer, it.name);
       if (a === 'resume') HL.screen.go('player', { item: it, resume: r.pos });
       if (a === 'fav') { HL.toast(HL.fav.toggle(it) ? '★ تزاد للمفضلة' : 'تشال من المفضلة'); me.btns(); HL.nav.focus(HL.$('[data-a=fav]', me.el), true); }
       if (a === 'unrec') { HL.recent.remove('vod:' + it.id); HL.toast('تشال من كمّل المشاهدة'); me.btns(); HL.nav.cur = null; HL.nav.first(); }

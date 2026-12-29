@@ -85,6 +85,13 @@ HL.api = {
       }).filter(function (e) { return e.end > Date.now(); });
     }).catch(function () { return []; });
   },
+  /* the provider gives a YouTube id or a full link; anything else means no trailer */
+  trailerId: function (v) {
+    v = String(v == null ? '' : v).trim();
+    if (/^[\w-]{11}$/.test(v)) return v;
+    var m = /(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/v\/)([\w-]{11})(?![\w-])/.exec(v);
+    return m ? m[1] : '';
+  },
   vodInfo: function (it) {
     if (it.url) return Promise.resolve({ plot: '', cast: '', genre: '', year: '', duration: '', backdrop: it.logo });
     return HL.api.call('get_vod_info', { vod_id: it.id }).then(function (r) {
@@ -94,7 +101,8 @@ HL.api = {
       return {
         plot: i.plot || i.description || '', cast: i.cast || i.actors || '', director: i.director || '', genre: i.genre || '',
         year: (i.releasedate || i.release_date || '').slice(0, 4), duration: i.duration || '', rating: i.rating || it.rating || '',
-        backdrop: typeof bd === 'string' ? bd : it.logo, poster: i.movie_image || it.logo
+        backdrop: typeof bd === 'string' ? bd : it.logo, poster: i.movie_image || it.logo,
+        trailer: HL.api.trailerId(i.youtube_trailer || i.trailer)
       };
     });
   },

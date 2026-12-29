@@ -63,6 +63,8 @@ HL.screens.player = {
     v.addEventListener('error', function () { me.fail(); });
     v.addEventListener('ended', function () { me.ended(); });
     v.addEventListener('pause', function () { if (!me.dead && !v.ended) me.save(); });
+    this._ku = function (e) { if (me.hd && me.hd.code === e.keyCode) me.hd.up = Date.now(); };
+    document.addEventListener('keyup', this._ku, true);
     v.addEventListener('seeked', function () { if (!me.dead && me.hadPlay) me.save(); });
     v.addEventListener('loadedmetadata', function () {
       if (me.resumeAt && v.duration && me.resumeAt < v.duration - 20) { try { v.currentTime = me.resumeAt; } catch (e) { } }
@@ -327,6 +329,15 @@ HL.screens.player = {
     var me = this; clearTimeout(this.seekT);
     this.seekT = setTimeout(function () { try { v.currentTime = me.seekTo; } catch (e) { } me.seekTo = null; }, 700);
   },
+  /* one press = a small step. Keeping the button down moves by time: slow at first, then faster and faster */
+  hold: function (dir, step, code) {
+    var n = Date.now(), H = this.hd;
+    var same = H && H.code === code && (H.up ? n - H.up < 120 : n - H.last < 1500);
+    if (!same) { this.hd = { code: code, t0: n, last: n, up: 0 }; this.seek(dir * step); return; }
+    var dt = Math.min(500, n - H.last) / 1000, t = (n - H.t0) / 1000 + (step > 15 ? 1.5 : 0);
+    H.last = n; H.up = 0;
+    this.seek(dir * dt * HL.holdSpeed(t, this.v.duration));
+  },
   toggle: function () {
     var v = this.v; if (v.paused) { v.play(); this.showOsd(3000); } else { v.pause(); this.save(); this.showOsd(0); }
   },
@@ -362,10 +373,10 @@ HL.screens.player = {
     if (a === 'ok' || a === 'playpause') { this.toggle(); return true; }
     if (a === 'play') { this.v.play(); this.showOsd(3000); return true; }
     if (a === 'pause') { this.v.pause(); this.showOsd(0); return true; }
-    if (a === 'right') { this.seek(+15); return true; }
-    if (a === 'left') { this.seek(-15); return true; }
-    if (a === 'ff') { this.seek(+60); return true; }
-    if (a === 'rw') { this.seek(-60); return true; }
+    if (a === 'right') { this.hold(+1, 15, k); return true; }
+    if (a === 'left') { this.hold(-1, 15, k); return true; }
+    if (a === 'ff') { this.hold(+1, 60, k); return true; }
+    if (a === 'rw') { this.hold(-1, 60, k); return true; }
     if (a === 'down' || a === 'info') { if (this.osdOn) this.hideOsd(); else this.showOsd(5000); return true; }
     if (a === 'up' && this.mode === 'ep' && this.params.episodes) {
       var eps = this.params.episodes, i = eps.indexOf(this.item);
@@ -380,12 +391,19 @@ HL.screens.player = {
   destroy: function () {
     if (this.dead) return;
     this.dead = true;
+    if (this._ku) document.removeEventListener('keyup', this._ku, true);
     if (this._mm) { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); }
     if (this.mode !== 'live') this.save();
     clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT); clearTimeout(this.rcT);
     this.kill();
     if (this.params.onClose) this.params.onClose();
   }
+};
+
+/* seconds of film per second of holding the button (t = how long it has been held); the top speed crosses any film in about 12 seconds */
+HL.holdSpeed = function (t, dur) {
+  var top = Math.max(30, Math.min(1200, (dur || 0) / 12));
+  return Math.min(top, t < 1 ? 20 : t < 2.5 ? 60 : t < 4 ? 240 : t < 6 ? 600 : 1200);
 };
 
 /* the Android / iPhone full player tells us where the movie is (times in milliseconds) */
