@@ -6,7 +6,8 @@ class PlayerVC: UIViewController {
     var source = ""
     var startMs = 0
     var titleText = ""
-    var onClose: ((Int, Int) -> Void)?
+    var onClose: ((Int, Int, Bool) -> Void)?
+    private var finished = false
     var onProgress: ((Int, Int) -> Void)?
     private var lastKeep = Date()
 
@@ -268,7 +269,7 @@ class PlayerVC: UIViewController {
             msgLbl.text = "الفيلم ما اشتغلش — ممكن السيرفر واقف، جرّب مرة تانية"
             msgLbl.isHidden = false
         }
-        if st == .ended { closeTapped(); return }
+        if st == .ended { finished = true; closeTapped(); return }
         // nothing came through the relay: try the server address directly, once
         if usingRelay && !retried && lastMs == 0 && Date().timeIntervalSince(started) > 12 {
             retried = true; usingRelay = false
@@ -381,6 +382,6 @@ class PlayerVC: UIViewController {
         let p = mp
         Relay.shared.stopAll()
         vq.async { p.stop() }
-        dismiss(animated: true) { self.onClose?(pos, dur) }
+        dismiss(animated: true) { self.onClose?(pos, dur, self.finished) }
     }
 }

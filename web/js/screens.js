@@ -519,7 +519,7 @@ HL.trailer = {
   m: null,
   open: function (id, name) {
     if (HL.trailer.m || !id) return;
-    if (HL.isIOS) { location.href = 'https://www.youtube.com/watch?v=' + id; return; }
+    if (HL.isIOS) return;  /* no trailers on the iPhone app (owner's choice) */
     var touch = /\btouch\b/.test(document.documentElement.className), T = HL.trailer;
     var m = T.m = HL.modal.open('<div class="trload"><div class="spin"></div></div>', { cls: 'trailer' + (touch ? ' tap' : ''), onKey: T.key, onClose: T.gone });
     var f = T.f = document.createElement('iframe');
@@ -596,6 +596,7 @@ HL.screens.movie = {
       HL.$('.dcast', me.el).innerHTML = (i.director ? '<b>الإخراج:</b> ' + HL.esc(i.director) + '<br>' : '') + (i.cast ? '<b>التمثيل:</b> ' + HL.esc(String(i.cast).slice(0, 220)) : '');
       /* slip the trailer button in without redrawing, so the focus stays where it is */
       me.vinfo = i;
+      if (HL.isIOS) return;
       if (i.trailer) me.addTr(i.trailer);
       else HL.trailer.look(i, it).then(function (r) { if (r.v) me.addTr(r.v); else if (r.s) me.addTr('?'); });
     }, function () { HL.$('.dmeta', me.el).innerHTML = ''; });

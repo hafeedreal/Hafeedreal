@@ -53,8 +53,8 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
         vc.source = us
         vc.startMs = (d["p"] as? NSNumber)?.intValue ?? 0
         vc.titleText = (d["t"] as? String) ?? ""
-        vc.onClose = { [weak self] pos, dur in
-            self?.web.evaluateJavaScript("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(\(pos),\(dur))", completionHandler: nil)
+        vc.onClose = { [weak self] pos, dur, end in
+            self?.web.evaluateJavaScript("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(\(pos),\(dur),\(end))", completionHandler: nil)
         }
         vc.onProgress = { [weak self] pos, dur in
             UserDefaults.standard.set(["u": us, "p": pos, "d": dur, "t": Date().timeIntervalSince1970 * 1000], forKey: "hlpos")
