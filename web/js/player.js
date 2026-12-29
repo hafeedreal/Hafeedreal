@@ -59,7 +59,7 @@ HL.screens.player = {
     });
     v.addEventListener('playing', function () { me.busy.style.display = 'none'; me.msg.style.display = 'none'; me.lastT = Date.now(); me.hadPlay = true; me.tries = 0; });
     v.addEventListener('waiting', function () { me.busy.style.display = ''; });
-    v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (v.currentTime > 1) me.lastPos = v.currentTime; if (me.osdOn) me.drawProgress(); });
+    v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (v.currentTime > 1) { me.lastPos = v.currentTime; if (v.duration && isFinite(v.duration)) me.lastDur = v.duration; } if (me.osdOn) me.drawProgress(); });
     v.addEventListener('error', function () { me.fail(); });
     v.addEventListener('ended', function () { me.ended(); });
     v.addEventListener('pause', function () { if (!me.dead && !v.ended) me.save(); });
@@ -75,7 +75,7 @@ HL.screens.player = {
     this.item = item; this.mode = item.k === 'live' ? 'live' : (item.k === 'ep' ? 'ep' : 'vod');
     this.urls = this.mode === 'live' ? HL.api.liveUrls(item) : (this.mode === 'ep' ? HL.api.epUrls(item) : HL.api.vodUrls(item));
     this.rk = HL.recent.key();
-    this.ui = 0; this.resumeAt = resume || 0; this.epg = []; this.hadPlay = false; this.tries = 0; this.lastPos = 0; clearTimeout(this.rcT);
+    this.ui = 0; this.resumeAt = resume || 0; this.epg = []; this.hadPlay = false; this.tries = 0; this.lastPos = 0; this.lastDur = 0; clearTimeout(this.rcT);
     this.busy.style.display = ''; this.msg.style.display = 'none';
     if (this.mode === 'live') {
       HL.store.set(HL.recent.llKey(), { id: item.id, cat: item.cat });
@@ -170,6 +170,8 @@ HL.screens.player = {
     if (this.dead || this.failing) return; this.failing = true;
     var me = this;
     setTimeout(function () { me.failing = false; }, 600);
+    /* the file broke off in its last seconds: that is its end */
+    if (this.mode !== 'live' && this.hadPlay && this.lastDur > 60 && this.lastPos > this.lastDur - 20) { this.ended(); return; }
     if (this.hadPlay) { this.reconnect(); return; }
     if (this.ui < this.urls.length - 1) { this.ui++; this.load(); return; }
     if (HL.nativePlayer() && this.mode !== 'live' && !this.nativeTried) { this.goNative(); return; }
@@ -217,6 +219,8 @@ HL.screens.player = {
     /* stream frozen? try again / next format */
     var v = this.v;
     if (this.msg.style.display !== 'none' && this.msg.innerHTML) return;
+    /* some TVs stop on the last second without saying that the file ended */
+    if (this.mode !== 'live' && this.lastDur > 60 && this.lastPos > this.lastDur - 3 && (v.ended || !v.paused) && !v.seeking && Date.now() - this.lastT > 4000) { this.ended(); return; }
     if (!v.paused && Date.now() - this.lastT > (this.hadPlay ? 12000 : 20000) && Date.now() - this.started > 15000) { this.started = Date.now(); this.fail(); }
     if (this.mode !== 'live' && v.currentTime > 0 && !v.paused && !v.seeking && Date.now() - (this.saved || 0) > 5000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
@@ -254,13 +258,20 @@ HL.screens.player = {
     HL.recent.progress(this.mode, this.item, cur, dur, this.rk);
   },
   ended: function () {
-    if (this.dead || HL.screen.top() !== this) return;
-    this.save();
-    if (this.mode === 'ep' && this.params.episodes) {
-      var eps = this.params.episodes, i = eps.indexOf(this.item);
-      if (i >= 0 && i < eps.length - 1) { HL.toast('الحلقة الجاية: ' + eps[i + 1].title); this.start(eps[i + 1]); return; }
-    }
-    if (this.mode !== 'live') HL.screen.back();
+    if (this.dead || HL.screen.top() !== this || this.mode === 'live') return;
+    if (this.endAt && Date.now() - this.endAt < 1500) return;
+    this.endAt = Date.now();
+    if (this.lastDur > 60 && this.lastPos > this.lastDur - 25) this.save(this.lastDur, this.lastDur); else this.save();
+    if (!this.next()) HL.screen.back();
+  },
+  /* an episode finished: open the one after it (the next season too) */
+  next: function () {
+    if (this.mode !== 'ep' || !this.params.episodes) return false;
+    var eps = this.params.episodes, i = eps.indexOf(this.item);
+    if (i < 0 || i >= eps.length - 1) return false;
+    HL.toast('الحلقة الجاية: ' + (eps[i + 1].title || eps[i + 1].num));
+    this.start(eps[i + 1]);
+    return true;
   },
   zap: function (d) {
     if (this.mode !== 'live' || this.list.length < 2) return;
@@ -409,11 +420,14 @@ HL.holdSpeed = function (t, dur) {
 /* the Android / iPhone full player tells us where the movie is (times in milliseconds) */
 HL.player = {
   /* closed: save and go back to the movie page */
-  nativeDone: function (pos, dur) {
+  nativeDone: function (pos, dur, end) {
     var s = HL.screen.top(), n = HL.store.get('natpend', null);
     if (s && s.name === 'player') {
+      if (end === true && dur > 60000) pos = dur;
       try { s.save(pos / 1000, dur / 1000); } catch (e) { }
       HL.store.del('natpend');
+      /* closed by itself on the last second = the episode finished; closed earlier = the user pressed back */
+      if ((end === true || (dur > 60000 && pos >= dur - 2000)) && s.next()) return;
       HL.screen.back();
     } else if (n) { HL.recent.progress(n.m, n.it, pos / 1000, dur / 1000, n.sk); HL.store.del('natpend'); }
   },

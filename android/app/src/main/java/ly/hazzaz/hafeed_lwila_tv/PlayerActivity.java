@@ -39,7 +39,7 @@ import androidx.media3.ui.PlayerView;
 public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
-    private boolean done;
+    private boolean done, finished = false;
     private int tries = 0;
     private final Handler h = new Handler(Looper.getMainLooper());
     private TextView note;
@@ -148,7 +148,7 @@ public class PlayerActivity extends Activity {
             }
             @Override
             public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_ENDED) close();
+                if (state == Player.STATE_ENDED) { finished = true; close(); }
                 if (state == Player.STATE_READY) { note.setVisibility(View.GONE); }
             }
             @Override
@@ -291,6 +291,7 @@ public class PlayerActivity extends Activity {
         h.removeCallbacksAndMessages(null);
         keep(true);
         Intent r = new Intent();
+        r.putExtra("end", finished);
         if (player != null) {
             long d = player.getDuration();
             r.putExtra("pos", (int) Math.max(0, player.getCurrentPosition()));

@@ -321,6 +321,6 @@ public class MainActivity extends Activity {
             data.putExtra("pos", p.getInt("p", 0));
             data.putExtra("dur", p.getInt("d", 0));
         }
-        js("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(" + data.getIntExtra("pos", 0) + "," + data.getIntExtra("dur", 0) + ")");
+        js("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(" + data.getIntExtra("pos", 0) + "," + data.getIntExtra("dur", 0) + "," + data.getBooleanExtra("end", false) + ")");
     }
 }
