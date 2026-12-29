@@ -529,7 +529,7 @@ HL.trailer = {
     f.src = HL_CONFIG.trailerPage + '?v=' + id + (touch ? '&c=1' : '');
     HL.$('.mbox', m.el).appendChild(f);
     T.alive = false;
-    T.t = setTimeout(function () { if (!T.alive) T.fail(); }, 20000);
+    T.t = setTimeout(function () { if (!T.alive) T.fail(); }, 45000);
     T.g = setInterval(function () { if (!touch && document.activeElement === T.f) { try { T.f.blur(); window.focus(); } catch (e) { } } }, 400);
     window.addEventListener('message', T.msg);
     document.addEventListener('visibilitychange', T.vis);
