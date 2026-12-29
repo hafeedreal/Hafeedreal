@@ -7,6 +7,8 @@ class PlayerVC: UIViewController {
     var startMs = 0
     var titleText = ""
     var onClose: ((Int, Int) -> Void)?
+    var onProgress: ((Int, Int) -> Void)?
+    private var lastKeep = Date()
 
     private let mp = VLCMediaPlayer()
     private let stage = UIView()
@@ -112,6 +114,16 @@ class PlayerVC: UIViewController {
             self.tick()
         }
         showOverlay()
+        // leaving the app in any way: keep the position first
+        for n in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keepNow), name: n, object: nil)
+        }
+    }
+
+    @objc private func keepNow() {
+        if closed || lastMs < 1000 { return }
+        lastKeep = Date()
+        onProgress?(lastMs, lenMs)
     }
 
     // every call into the VLC engine runs here, never on the screen's thread (VLC also waits for the screen while it draws)
@@ -243,6 +255,8 @@ class PlayerVC: UIViewController {
         playing = pl
         if t > 0 { lastMs = t }
         if len > 0 { lenMs = len }
+        // every 5 seconds, so the place is never lost
+        if pl && (seekedStart || startMs == 0) && Date().timeIntervalSince(lastKeep) > 5 { keepNow() }
         // keep watching from where you stopped (if the engine ignored the start time)
         if pl && !seekedStart {
             seekedStart = true

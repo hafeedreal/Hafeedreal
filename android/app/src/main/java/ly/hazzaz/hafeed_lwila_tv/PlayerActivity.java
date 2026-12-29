@@ -2,6 +2,7 @@ package ly.hazzaz.hafeed_lwila_tv;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -38,14 +39,37 @@ public class PlayerActivity extends Activity {
     private int tries = 0;
     private final Handler h = new Handler(Looper.getMainLooper());
     private TextView note;
+    private String url;
+    private boolean wasPlaying = true;
+    /* writes the position every 5 seconds, so it is never lost when the TV is switched off or another app opens */
+    private final Runnable saver = new Runnable() {
+        @Override public void run() {
+            if (done || player == null) return;
+            if (player.isPlaying()) keep(false);
+            h.postDelayed(this, 5000);
+        }
+    };
+
+    private void keep(boolean now) {
+        if (player == null || url == null) return;
+        long p = player.getCurrentPosition(), d = player.getDuration();
+        if (p < 1000) return;
+        SharedPreferences.Editor e = getSharedPreferences("hlpos", MODE_PRIVATE).edit()
+                .putString("u", url).putInt("p", (int) p).putInt("d", d == C.TIME_UNSET ? 0 : (int) d).putLong("ts", System.currentTimeMillis());
+        if (now) e.commit(); else e.apply();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        String url = getIntent().getStringExtra("u");
+        url = getIntent().getStringExtra("u");
         int pos = getIntent().getIntExtra("p", 0);
+        SharedPreferences sp = getSharedPreferences("hlpos", MODE_PRIVATE);
+        /* Android closed the app in the background and is opening this movie again: go on from the last saved place */
+        if (b != null && url != null && url.equals(sp.getString("u", null))) pos = sp.getInt("p", pos);
+        else sp.edit().clear().apply();
 
         view = new PlayerView(this);
         view.setBackgroundColor(Color.BLACK);
@@ -100,7 +124,7 @@ public class PlayerActivity extends Activity {
             /* the net dropped: wait a bit and connect again on our own, from the same place */
             @Override
             public void onPlayerError(PlaybackException e) {
-                if (done) return;
+                if (done || stopped) return;
                 tries++;
                 if (tries > 12) {
                     note.setText("الفيلم ما اشتغلش — تأكد من النت واضغط رجوع وعاود");
@@ -112,7 +136,7 @@ public class PlayerActivity extends Activity {
                 note.setText("النت ضعف — يعاود يتصل وحده… (محاولة " + tries + ")");
                 note.setVisibility(View.VISIBLE);
                 h.postDelayed(() -> {
-                    if (done || player == null) return;
+                    if (done || stopped || player == null) return;
                     player.prepare();
                     player.setPlayWhenReady(true);
                 }, w * 1000L);
@@ -124,7 +148,7 @@ public class PlayerActivity extends Activity {
             }
             @Override
             public void onIsPlayingChanged(boolean playing) {
-                if (playing) { tries = 0; note.setVisibility(View.GONE); }
+                if (playing) { tries = 0; note.setVisibility(View.GONE); } else if (!done && !stopped) keep(false);
             }
         });
         if (url != null) {
@@ -132,6 +156,7 @@ public class PlayerActivity extends Activity {
             player.setPlayWhenReady(true);
             player.prepare();
         }
+        h.postDelayed(saver, 5000);
         view.requestFocus();
     }
 
@@ -176,6 +201,7 @@ public class PlayerActivity extends Activity {
         if (done) return;
         done = true;
         h.removeCallbacksAndMessages(null);
+        keep(true);
         Intent r = new Intent();
         if (player != null) {
             long d = player.getDuration();
@@ -187,10 +213,36 @@ public class PlayerActivity extends Activity {
         finish();
     }
 
+    private boolean stopped = false;
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!done) keep(true);
+    }
+
+    /* another app is on the screen: save, and free the picture decoder and the subscription connection */
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null && !done) player.setPlayWhenReady(false);
+        if (player != null && !done) {
+            keep(true);
+            stopped = true;
+            wasPlaying = player.getPlayWhenReady();
+            player.setPlayWhenReady(false);
+            player.stop();
+        }
+    }
+
+    /* back to the movie: go on from the same second */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (player != null && stopped && !done) {
+            stopped = false; tries = 0;
+            player.prepare();
+            player.setPlayWhenReady(wasPlaying);
+        }
     }
 
     @Override

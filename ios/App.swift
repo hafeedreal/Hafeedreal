@@ -56,8 +56,23 @@ class WebVC: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKU
         vc.onClose = { [weak self] pos, dur in
             self?.web.evaluateJavaScript("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(\(pos),\(dur))", completionHandler: nil)
         }
+        vc.onProgress = { [weak self] pos, dur in
+            UserDefaults.standard.set(["u": us, "p": pos, "d": dur, "t": Date().timeIntervalSince1970 * 1000], forKey: "hlpos")
+            self?.call("nativeProgress", [us, pos, dur])
+        }
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
+    }
+
+    private func call(_ fn: String, _ args: [Any]) {
+        guard let d = try? JSONSerialization.data(withJSONObject: args), let s = String(data: d, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.HL&&HL.player&&HL.player.\(fn)&&HL.player.\(fn).apply(null,\(s))", completionHandler: nil)
+    }
+
+    // the app was closed while watching: put back the last place the player wrote
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let k = UserDefaults.standard.dictionary(forKey: "hlpos"), let u = k["u"] as? String else { return }
+        call("nativeRestore", [u, k["p"] as? Int ?? 0, k["d"] as? Int ?? 0, k["t"] as? Double ?? 0])
     }
 
     override var prefersStatusBarHidden: Bool { true }

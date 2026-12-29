@@ -371,11 +371,47 @@ HL.recent = {
   key: function () { var a = HL.api.acc(); return 'recent_' + (a ? a.id : 'x') + HL.prof.sfx(); },
   all: function () { return HL.store.get(HL.recent.key(), []); },
   get: function (key) { var l = HL.recent.all(); for (var i = 0; i < l.length; i++) if (l[i].key === key) return l[i]; return null; },
-  put: function (e) {
-    var list = HL.recent.all().filter(function (x) { return x.key !== e.key && !(e.seriesId && x.seriesId === e.seriesId); });
-    e.ts = Date.now(); list.unshift(e); HL.store.set(HL.recent.key(), list.slice(0, 60));
+  put: function (e, sk) {
+    sk = sk || HL.recent.key();
+    var list = HL.store.get(sk, []).filter(function (x) { return x.key !== e.key && !(e.seriesId && x.seriesId === e.seriesId); });
+    e.ts = e.ts || Date.now(); list.unshift(e); HL.store.set(sk, list.slice(0, 60));
+    if (e.k !== 'live') HL.recent.mirror({ sk: sk, e: e });
   },
-  remove: function (key) { HL.store.set(HL.recent.key(), HL.recent.all().filter(function (x) { return x.key !== key; })); },
+  remove: function (key, sk) {
+    sk = sk || HL.recent.key();
+    HL.store.set(sk, HL.store.get(sk, []).filter(function (x) { return x.key !== key; }));
+    var n = HL.store.get('natpend', null); if (n && n.key === key) HL.store.del('natpend');
+    if (key.indexOf('live:')) HL.recent.mirror({ sk: sk, gone: key });
+  },
+  /* where a movie / episode stopped. Called every few seconds while watching, so nothing is lost
+     when the TV is switched off or another app (YouTube...) is opened directly */
+  progress: function (mode, it, cur, dur, sk, ts) {
+    if (!(cur >= 15)) return;
+    dur = dur > 0 && isFinite(dur) ? dur : 0;
+    var done = dur > 0 && cur > dur * 0.95;
+    if (mode === 'vod') {
+      if (done) { HL.recent.remove('vod:' + it.id, sk); return; }
+      HL.recent.put({ key: 'vod:' + it.id, k: 'vod', id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', pos: cur, dur: dur, ts: ts }, sk);
+    } else if (mode === 'ep') {
+      HL.recent.put({ key: 'ep:' + it.id, k: 'ep', id: it.id, name: it.title, logo: it.img || it.seriesLogo, url: it.url || '', ext: it.ext || '', pos: done ? 0 : cur, dur: dur,
+        seriesId: it.seriesId, seriesName: it.seriesName, seriesLogo: it.seriesLogo, season: it.season, num: it.num, done: done, ts: ts }, sk);
+    }
+  },
+  /* TVs write localStorage to the disk late (up to a minute); the last position is also kept in the database, which writes at once */
+  mirror: function (m) {
+    m.t = Date.now();
+    try { HL.cache.req('readwrite', function (st) { return st.put(m, 'lastpos'); }); } catch (e) { }
+  },
+  restore: function () {
+    return HL.cache.get('lastpos').then(function (m) {
+      if (!m || !m.sk) return false;
+      var l = HL.store.get(m.sk, []), key = m.gone || (m.e && m.e.key), old = null, i;
+      for (i = 0; i < l.length; i++) if (l[i].key === key) old = l[i];
+      if (m.gone) { if (!old || old.ts > m.t) return false; HL.store.set(m.sk, l.filter(function (x) { return x.key !== key; })); return true; }
+      if (!m.e || (old && old.ts >= m.e.ts)) return false;
+      HL.recent.put(m.e, m.sk); return true;
+    })['catch'](function () { return false; });
+  },
   llKey: function () { return 'lastLive_' + (HL.api.acc() || {}).id + HL.prof.sfx(); },
   lastLive: function () { return HL.store.get(HL.recent.llKey(), null); }
 };

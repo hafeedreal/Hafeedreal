@@ -62,6 +62,8 @@ HL.screens.player = {
     v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (v.currentTime > 1) me.lastPos = v.currentTime; if (me.osdOn) me.drawProgress(); });
     v.addEventListener('error', function () { me.fail(); });
     v.addEventListener('ended', function () { me.ended(); });
+    v.addEventListener('pause', function () { if (!me.dead && !v.ended) me.save(); });
+    v.addEventListener('seeked', function () { if (!me.dead && me.hadPlay) me.save(); });
     v.addEventListener('loadedmetadata', function () {
       if (me.resumeAt && v.duration && me.resumeAt < v.duration - 20) { try { v.currentTime = me.resumeAt; } catch (e) { } }
       me.resumeAt = 0;
@@ -70,6 +72,7 @@ HL.screens.player = {
   start: function (item, resume) {
     this.item = item; this.mode = item.k === 'live' ? 'live' : (item.k === 'ep' ? 'ep' : 'vod');
     this.urls = this.mode === 'live' ? HL.api.liveUrls(item) : (this.mode === 'ep' ? HL.api.epUrls(item) : HL.api.vodUrls(item));
+    this.rk = HL.recent.key();
     this.ui = 0; this.resumeAt = resume || 0; this.epg = []; this.hadPlay = false; this.tries = 0; this.lastPos = 0; clearTimeout(this.rcT);
     this.busy.style.display = ''; this.msg.style.display = 'none';
     if (this.mode === 'live') {
@@ -213,7 +216,7 @@ HL.screens.player = {
     var v = this.v;
     if (this.msg.style.display !== 'none' && this.msg.innerHTML) return;
     if (!v.paused && Date.now() - this.lastT > (this.hadPlay ? 12000 : 20000) && Date.now() - this.started > 15000) { this.started = Date.now(); this.fail(); }
-    if ((this.mode === 'vod' || this.mode === 'ep') && v.duration && !v.paused && Date.now() - (this.saved || 0) > 8000) this.save();
+    if (this.mode !== 'live' && v.currentTime > 0 && !v.paused && !v.seeking && Date.now() - (this.saved || 0) > 5000) this.save();
     if (this.osdOn && this.mode === 'live') this.drawProgress();
   },
   goNative: function () {
@@ -234,22 +237,19 @@ HL.screens.player = {
       HL.$('[data-a=back]', me.msg).onclick = function () { HL.screen.back(); };
       HL.nav.cur = null; HL.nav.first();
     }, 6000);
+    /* remember what is playing, so the position the full player keeps can be put back even if the app was closed */
+    var it = this.item, keep = {};
+    ['id', 'name', 'title', 'logo', 'img', 'url', 'ext', 'seriesId', 'seriesName', 'seriesLogo', 'season', 'num'].forEach(function (k) { if (it[k] !== undefined) keep[k] = it[k]; });
+    HL.store.set('natpend', { u: u, m: this.mode, sk: this.rk, key: this.mode + ':' + it.id, it: keep });
     var ms = Math.floor((this.resumeAt || 0) * 1000), t = this.item.name || this.item.title || '';
     if (HL.isIOS) { try { webkit.messageHandlers.hlplay.postMessage({ u: u, p: ms, t: t }); } catch (e) { } return; }
     location.href = 'hl://play?u=' + encodeURIComponent(u) + '&p=' + ms + '&t=' + encodeURIComponent(t);
   },
   save: function (cur, dur) {
-    var v = this.v, it = this.item; this.saved = Date.now();
+    var v = this.v; this.saved = Date.now();
+    if (this.mode === 'live') return;
     if (cur === undefined) { cur = v.currentTime; dur = v.duration; }
-    if (!dur || !isFinite(dur) || cur < 15) return;
-    var done = cur > dur * 0.95;
-    if (this.mode === 'vod') {
-      if (done) { HL.recent.remove('vod:' + it.id); return; }
-      HL.recent.put({ key: 'vod:' + it.id, k: 'vod', id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', pos: cur, dur: dur });
-    } else if (this.mode === 'ep') {
-      HL.recent.put({ key: 'ep:' + it.id, k: 'ep', id: it.id, name: it.title, logo: it.img || it.seriesLogo, url: it.url || '', ext: it.ext || '', pos: done ? 0 : cur, dur: dur,
-        seriesId: it.seriesId, seriesName: it.seriesName, seriesLogo: it.seriesLogo, season: it.season, num: it.num, done: done });
-    }
+    HL.recent.progress(this.mode, this.item, cur, dur, this.rk);
   },
   ended: function () {
     if (this.dead || HL.screen.top() !== this) return;
@@ -388,12 +388,28 @@ HL.screens.player = {
   }
 };
 
-/* called by the Android app when its built-in player closes (position and length in milliseconds) */
+/* the Android / iPhone full player tells us where the movie is (times in milliseconds) */
 HL.player = {
+  /* closed: save and go back to the movie page */
   nativeDone: function (pos, dur) {
-    var s = HL.screen.top();
-    if (!s || s.name !== 'player') return;
-    try { s.save(pos / 1000, dur / 1000); } catch (e) { }
-    HL.screen.back();
+    var s = HL.screen.top(), n = HL.store.get('natpend', null);
+    if (s && s.name === 'player') {
+      try { s.save(pos / 1000, dur / 1000); } catch (e) { }
+      HL.store.del('natpend');
+      HL.screen.back();
+    } else if (n) { HL.recent.progress(n.m, n.it, pos / 1000, dur / 1000, n.sk); HL.store.del('natpend'); }
+  },
+  /* every few seconds while watching */
+  nativeProgress: function (u, pos, dur) {
+    var n = HL.store.get('natpend', null);
+    if (n && n.u === u) HL.recent.progress(n.m, n.it, pos / 1000, dur / 1000, n.sk);
+  },
+  /* when the app opens: the last position the player wrote before the app was closed */
+  nativeRestore: function (u, pos, dur, ts) {
+    var n = HL.store.get('natpend', null); if (!n || n.u !== u) return;
+    var l = HL.store.get(n.sk, []);
+    for (var i = 0; i < l.length; i++) if (l[i].key === n.key && l[i].ts >= ts) return;
+    HL.recent.progress(n.m, n.it, pos / 1000, dur / 1000, n.sk, ts);
+    var s = HL.screen.top(); if (s && s.cont) s.cont();
   }
 };

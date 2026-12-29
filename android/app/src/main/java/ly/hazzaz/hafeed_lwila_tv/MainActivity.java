@@ -2,6 +2,7 @@ package ly.hazzaz.hafeed_lwila_tv;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -55,6 +56,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 if (!checked) { checked = true; checkUpdate(false); }
+                if (!restored) { restored = true; restorePosition(); }
             }
 
             /* posters: the app fetches them, shrinks them and keeps them on the device, so the lists stay light */
@@ -102,7 +104,7 @@ public class MainActivity extends Activity {
 
     /* ---------- updates from inside the app (the APK on the download site) ---------- */
     private static final String VERSION_URL = "https://hafeedtv.pages.dev/version.json";
-    private boolean checked = false, updating = false;
+    private boolean checked = false, updating = false, restored = false;
     private String updUrl = null;
 
     private void checkUpdate(boolean asked) {
@@ -289,6 +291,14 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /* the last place the movie player wrote before the app was closed */
+    private void restorePosition() {
+        SharedPreferences p = getSharedPreferences("hlpos", MODE_PRIVATE);
+        String u = p.getString("u", null);
+        if (u == null) return;
+        js("window.HL&&HL.player&&HL.player.nativeRestore&&HL.player.nativeRestore(" + JSONObject.quote(u) + "," + p.getInt("p", 0) + "," + p.getInt("d", 0) + "," + p.getLong("ts", 0) + ")");
+    }
+
     private void js(String code) { if (w != null) w.loadUrl("javascript:" + code); }
 
     @Override
@@ -303,7 +313,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (data == null) return;
+        if (req != 7) return;
+        if (data == null) {
+            /* the player was closed by the system, not by the Back button */
+            SharedPreferences p = getSharedPreferences("hlpos", MODE_PRIVATE);
+            data = new Intent();
+            data.putExtra("pos", p.getInt("p", 0));
+            data.putExtra("dur", p.getInt("d", 0));
+        }
         js("window.HL&&HL.player&&HL.player.nativeDone&&HL.player.nativeDone(" + data.getIntExtra("pos", 0) + "," + data.getIntExtra("dur", 0) + ")");
     }
 }

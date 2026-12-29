@@ -12,10 +12,16 @@ HL.app = {
       var f = e.target.closest && e.target.closest('input.f'); if (f) HL.nav.focus(f, true);
     });
     setInterval(function () { var c = HL.clock(); HL.$$('.clk').forEach(function (x) { x.textContent = c; }); }, 15000);
-    document.addEventListener('visibilitychange', function () {
+    /* leaving the app any way (home button, YouTube button, TV off): save the position first */
+    var leave = function (stop) {
       var s = HL.screen.top();
-      if (document.hidden && s && s.name === 'player' && s.v && s.mode !== 'live') { try { s.v.pause(); s.save(); } catch (e) { } }
-    });
+      if (!s || s.name !== 'player' || !s.v || s.mode === 'live' || s.dead) return;
+      try { s.save(); } catch (e) { }
+      if (stop) try { s.v.pause(); } catch (e) { }
+    };
+    ['visibilitychange', 'webkitvisibilitychange'].forEach(function (n) { document.addEventListener(n, function () { if (document.hidden || document.webkitHidden) leave(true); }); });
+    ['pagehide', 'beforeunload', 'blur'].forEach(function (n) { window.addEventListener(n, function () { leave(false); }); });
+    HL.recent.restore().then(function (ok) { var s = HL.screen.top(); if (ok && s && s.cont) s.cont(); });
     if (/\btouch\b/.test(document.documentElement.className)) {
       var tb = document.createElement('button');
       tb.id = 'tback'; tb.setAttribute('aria-label', 'رجوع');
