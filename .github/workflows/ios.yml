@@ -59,6 +59,11 @@ jobs:
           if file "$SLICE/MobileVLCKit.framework/MobileVLCKit" | grep -q dynamically; then
             mkdir -p "$APP/Frameworks" && cp -R "$SLICE/MobileVLCKit.framework" "$APP/Frameworks/"
             install_name_tool -add_rpath @executable_path/Frameworks "$APP/HafeedLwila"
+            # the app runs on arm64 only: drop the old 32-bit copies of the engine (47 MB -> about 17 MB)
+            B="$APP/Frameworks/MobileVLCKit.framework/MobileVLCKit"
+            if [ "$(lipo -archs "$B" | wc -w)" -gt 1 ]; then lipo "$B" -thin arm64 -output "$B.thin" && mv "$B.thin" "$B" && chmod 755 "$B"; fi
+            rm -rf "$APP/Frameworks/MobileVLCKit.framework/Headers" "$APP/Frameworks/MobileVLCKit.framework/PrivateHeaders" "$APP/Frameworks/MobileVLCKit.framework/Modules"
+            file "$B"
           fi
           strip -x "$APP/HafeedLwila" || true
           cp ios/Info.plist "$APP/Info.plist"
@@ -69,6 +74,7 @@ jobs:
           plutil -convert binary1 "$APP/Info.plist"
           cp ios/icons/*.png "$APP/"
           cp -R web "$APP/web"
+          find "$APP/web" -name "*.bak" -delete
           printf 'APPL????' > "$APP/PkgInfo"
           file "$APP/HafeedLwila"; ls -la "$APP/HafeedLwila"
           cd build && zip -qry ../HafeedLwila.ipa Payload && cd ..
