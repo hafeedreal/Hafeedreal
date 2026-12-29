@@ -534,6 +534,20 @@ HL.trailer = {
     window.addEventListener('message', T.msg);
     document.addEventListener('visibilitychange', T.vis);
   },
+  /* the provider sent no trailer: 1) free trailer library, by the exact film number  2) our site, by name.
+     gives { v: id } when found, { s: 1 } when the site can search for it once the button is pressed */
+  look: function (i, it) {
+    if (HL.isIOS) return Promise.resolve({});
+    var ask = i.tmdb ? 'tmdb_id=' + i.tmdb : i.imdb ? 'imdb_id=' + i.imdb : '';
+    var lib = ask ? HL.http('https://api.kinocheck.com/movies?language=en&categories=Trailer&' + ask, { timeout: 12000 }).then(function (r) {
+      return HL.api.trailerId(r && r.trailer && r.trailer.youtube_video_id);
+    })['catch'](function () { return ''; }) : Promise.resolve('');
+    return lib.then(function (v) { return v ? { v: v } : HL.trailer.site(i, it, false); });
+  },
+  site: function (i, it, search) {
+    var u = HL_CONFIG.trailerFind + '?n=' + encodeURIComponent(it.name || '') + '&o=' + encodeURIComponent(i.oname || '') + '&y=' + encodeURIComponent(i.year || '') + (search ? '&go=1' : '');
+    return HL.http(u, { timeout: search ? 20000 : 10000 }).then(function (r) { return { v: HL.api.trailerId(r && r.v), s: r && r.s ? 1 : 0 }; })['catch'](function () { return {}; });
+  },
   msg: function (e) {
     var T = HL.trailer; if (!T.f || e.source !== T.f.contentWindow) return;
     var d = String(e.data || '');
@@ -581,8 +595,26 @@ HL.screens.movie = {
       HL.$('.dplot', me.el).textContent = i.plot || '';
       HL.$('.dcast', me.el).innerHTML = (i.director ? '<b>الإخراج:</b> ' + HL.esc(i.director) + '<br>' : '') + (i.cast ? '<b>التمثيل:</b> ' + HL.esc(String(i.cast).slice(0, 220)) : '');
       /* slip the trailer button in without redrawing, so the focus stays where it is */
-      if (i.trailer) { me.trailer = i.trailer; var fb = HL.$('.dbtns .favb', me.el); if (fb && !HL.$('[data-a=trailer]', me.el)) fb.insertAdjacentHTML('beforebegin', me.trBtn()); }
+      me.vinfo = i;
+      if (i.trailer) me.addTr(i.trailer);
+      else HL.trailer.look(i, it).then(function (r) { if (r.v) me.addTr(r.v); else if (r.s) me.addTr('?'); });
     }, function () { HL.$('.dmeta', me.el).innerHTML = ''; });
+  },
+  addTr: function (id) {
+    this.trailer = id;
+    var fb = HL.$('.dbtns .favb', this.el);
+    if (fb && !HL.$('[data-a=trailer]', this.el)) fb.insertAdjacentHTML('beforebegin', this.trBtn());
+  },
+  openTr: function () {
+    var me = this, it = this.params.item;
+    if (this.trailer !== '?') { HL.trailer.open(this.trailer, it.name); return; }
+    if (this.trBusy) return; this.trBusy = true;
+    HL.toast('ندوّروا على التريلر…', 15000);
+    HL.trailer.site(this.vinfo || {}, it, true).then(function (r) {
+      me.trBusy = false;
+      if (HL.screen.top() !== me || HL.modal.top()) return;
+      if (r.v) { me.trailer = r.v; HL.toast('لقيناه', 600); HL.trailer.open(r.v, it.name); } else HL.toast('ما لقيناش تريلر للفيلم هذا');
+    });
   },
   trBtn: function () { return '<button class="btn big f" data-a="trailer">' + HL.ico.movie + ' التريلر</button>'; },
   btns: function () {
@@ -597,7 +629,7 @@ HL.screens.movie = {
       var x = e.target.closest('[data-a]'); if (!x) return;
       var a = x.getAttribute('data-a');
       if (a === 'play') HL.screen.go('player', { item: it });
-      if (a === 'trailer') HL.trailer.open(me.trailer, it.name);
+      if (a === 'trailer') me.openTr();
       if (a === 'resume') HL.screen.go('player', { item: it, resume: r.pos });
       if (a === 'fav') { HL.toast(HL.fav.toggle(it) ? '★ تزاد للمفضلة' : 'تشال من المفضلة'); me.btns(); HL.nav.focus(HL.$('[data-a=fav]', me.el), true); }
       if (a === 'unrec') { HL.recent.remove('vod:' + it.id); HL.toast('تشال من كمّل المشاهدة'); me.btns(); HL.nav.cur = null; HL.nav.first(); }

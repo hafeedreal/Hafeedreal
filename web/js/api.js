@@ -102,7 +102,8 @@ HL.api = {
         plot: i.plot || i.description || '', cast: i.cast || i.actors || '', director: i.director || '', genre: i.genre || '',
         year: (i.releasedate || i.release_date || '').slice(0, 4), duration: i.duration || '', rating: i.rating || it.rating || '',
         backdrop: typeof bd === 'string' ? bd : it.logo, poster: i.movie_image || it.logo,
-        trailer: HL.api.trailerId(i.youtube_trailer || i.trailer)
+        trailer: HL.api.trailerId(i.youtube_trailer || i.trailer || md.youtube_trailer || it.trailer),
+        tmdb: +(i.tmdb_id || i.tmdb || md.tmdb_id || md.tmdb || 0) || 0, imdb: (/tt\d{6,}/.exec(i.imdb_id || i.imdb || '') || [''])[0], oname: i.o_name || i.name || ''
       };
     });
   },
