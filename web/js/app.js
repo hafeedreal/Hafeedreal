@@ -17,7 +17,7 @@ HL.app = {
       var s = HL.screen.top();
       if (!s || s.name !== 'player' || !s.v || s.mode === 'live' || s.dead) return;
       try { s.save(); } catch (e) { }
-      if (stop) try { s.v.pause(); } catch (e) { }
+      if (stop) { try { s.v.pause(); } catch (e) { } HL.sync.run(); }
     };
     ['visibilitychange', 'webkitvisibilitychange'].forEach(function (n) { document.addEventListener(n, function () { if (document.hidden || document.webkitHidden) leave(true); }); });
     ['pagehide', 'beforeunload', 'blur'].forEach(function (n) { window.addEventListener(n, function () { leave(false); }); });
@@ -112,6 +112,8 @@ HL.app = {
     } catch (e) { }
   },
   onKey: function (e) {
+    /* somebody came back to a TV that was left open */
+    var kt = Date.now(); if (kt - (HL.app.keyT || kt) > 60000 && !HL.sync.watching()) HL.sync.pull(); HL.app.keyT = kt;
     var a = HL.KEY[e.keyCode], ae = document.activeElement, inInput = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
     if (inInput) {
       if (e.keyCode === 8 || e.keyCode === 37 || e.keyCode === 39 || e.keyCode === 32 || (e.keyCode >= 48 && e.keyCode <= 90 && e.keyCode !== 13)) return;
@@ -149,7 +151,7 @@ HL.app = {
   androidPause: function () {
     try { HL.trailer.close(); } catch (e) { }
     var s = HL.screen.top();
-    try { if (s && s.name === 'player' && s.v) { s.v.pause(); if (s.mode !== 'live') s.save(); } } catch (e) { }
+    try { if (s && s.name === 'player' && s.v) { s.v.pause(); if (s.mode !== 'live') { s.save(); HL.sync.soon(300); } } } catch (e) { }
   },
   exit: function () {
     if (/Android/i.test(navigator.userAgent)) { location.href = 'hl:exit'; return; }

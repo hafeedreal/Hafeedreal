@@ -776,7 +776,7 @@ HL.screens.recent = {
     };
     HL.$('[data-a=clr]', this.el).onclick = function () {
       if (!HL.recent.all().length) return;
-      HL.modal.confirm('مسح كمّل المشاهدة', 'تبي تمسح كل القائمة؟', 'مسح الكل', function () { HL.store.set(HL.recent.key(), []); me.draw(); HL.nav.cur = null; HL.nav.first(); });
+      HL.modal.confirm('مسح كمّل المشاهدة', 'تبي تمسح كل القائمة؟', 'مسح الكل', function () { HL.recent.clear(); me.draw(); HL.nav.cur = null; HL.nav.first(); });
     };
   },
   draw: function () {
@@ -795,6 +795,14 @@ HL.screens.recent = {
     if (r.k === 'live') { var d = HL.db.data.live; var it = (d && d.byId[r.id]) || r; return HL.open(it, [it], 0); }
     if (r.k === 'vod') {
       var dv = HL.db.data.vod, iv = (dv && dv.byId[r.id]) || { k: 'vod', id: r.id, name: r.name, logo: r.logo, ext: r.ext, url: r.url };
+      /* came from another TV and the subscription is an M3U list: the link is in this TV's own list */
+      if (!iv.url && HL.api.acc().type === 'm3u') {
+        HL.toast('جاري التحميل…', 1200);
+        return HL.db.load('vod').then(function (d) {
+          var f = d.byId[r.id]; if (!f || f.name !== r.name) f = d.items.filter(function (x) { return x.name === r.name; })[0];
+          if (f) HL.screen.go('player', { item: f, resume: r.pos }); else HL.toast('الفيلم هذا مش موجود في القائمة توا');
+        }, function (e) { HL.toast(HL.netMsg(e)); });
+      }
       return HL.screen.go('player', { item: iv, resume: r.pos });
     }
     if (r.k === 'ep') {
@@ -894,6 +902,14 @@ HL.screens.search = {
 
 /* ================= settings ================= */
 HL.screens.settings = {
+  syncInfo: function () {
+    var me = this, m = HL.modal.open('<div class="mtitle">' + HL.ico.recent + ' المتابعة على أكثر من شاشة</div>' +
+      '<div class="mtext">توقف الفيلم أو المسلسل في شاشة، وتكمّله من نفس المكان في شاشة ثانية.<br>الشاشات لازم تكون على نفس كود التفعيل ونفس الاشتراك وفي شبكة واحدة.<br><b class="sy-n">' + HL.sync.label() + '</b></div>' +
+      '<div class="mbtns"><button class="btn gold f default" data-x>تمام</button></div>');
+    HL.$('[data-x]', m.el).onclick = function () { HL.modal.close(m); me.render(); HL.nav.focus(HL.$('[data-a=sync]', me.el), true); };
+    HL.sync.block = 0;
+    HL.sync.run().then(function () { var n = HL.$('.sy-n', m.el); if (n) n.textContent = HL.sync.block > Date.now() ? 'ما قدرناش نتصلو توا — يعاود وحده' : HL.sync.label(); });
+  },
   render: function () {
     var s = HL.settings(), a = HL.accounts.current() || {}, lic = HL.lic.info() || {};
     var row = function (id, ico, title, val) { return '<button class="srow f" data-a="' + id + '"><span class="si">' + ico + '</span><span class="st">' + title + '</span><span class="sv">' + (val || '') + '</span></button>'; };
@@ -905,6 +921,7 @@ HL.screens.settings = {
       row('adult', HL.ico.info, 'إخفاء أقسام الكبار', s.hideAdult ? 'مخفية ✓' : 'ظاهرة') +
       row('theme', HL.ico.movie, 'مظهر التطبيق', HL.theme().name) +
       row('profiles', HL.ico.user, 'الملفات (المستخدمين)', HL.esc(HL.prof.cur().name)) +
+      row('sync', HL.ico.recent, 'المتابعة على أكثر من شاشة', HL.sync.label()) +
       row('refresh', HL.ico.refresh, 'تحديث القنوات والأفلام', HL.db.stamp() ? 'آخر تحديث ' + HL.fmtDate(HL.db.stamp()) : '') +
 
       (HL.apk ? row('appupd', HL.ico.refresh, 'تحديث التطبيق', 'الإصدار ' + HL_CONFIG.version) : '') +
@@ -922,6 +939,7 @@ HL.screens.settings = {
         if (HL.settings().hideAdult) HL.modal.confirm('إظهار أقسام الكبار', 'متأكد تبي تظهر أقسام الكبار؟', 'إظهار', function () { HL.saveSetting('hideAdult', false); HL.db.reset(); me.render(); HL.nav.focus(HL.$('[data-a=adult]', me.el), true); });
         else { HL.saveSetting('hideAdult', true); HL.db.reset(); me.render(); HL.nav.focus(HL.$('[data-a=adult]', me.el), true); }
       }
+      if (act === 'sync') me.syncInfo();
       if (act === 'refresh') HL.app.refresh(function () { me.render(); HL.nav.focus(HL.$('[data-a=refresh]', me.el), true); });
       if (act === 'profiles') HL.screen.go('profiles', {});
       if (act === 'theme') me.themePicker();

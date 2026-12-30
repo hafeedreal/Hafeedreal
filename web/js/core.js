@@ -306,6 +306,8 @@ HL.syncBack = function () {
 };
 HL.screen = {
   stack: [],
+  /* screens that show where a film stopped: ask the other TVs of the home */
+  news: function (n) { if (/^(home|profiles|movie|series|recent|favs)$/.test(n) && HL.sync) HL.sync.pull(); },
   top: function () { return HL.screen.stack[HL.screen.stack.length - 1]; },
   go: function (name, params, replace) {
     var def = HL.screens[name];
@@ -323,6 +325,7 @@ HL.screen = {
     s.render();
     if (!HL.nav.cur) HL.nav.first();
     HL.syncBack();
+    HL.screen.news(name);
     return s;
   },
   reset: function (name, params) {
@@ -338,6 +341,7 @@ HL.screen = {
     HL.nav.cur = null;
     if (s.last && document.body.contains(s.last)) HL.nav.focus(s.last, true); else HL.nav.first();
     HL.syncBack();
+    HL.screen.news(s.name);
   }
 };
 

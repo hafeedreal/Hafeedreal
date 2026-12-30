@@ -62,7 +62,7 @@ HL.screens.player = {
     v.addEventListener('timeupdate', function () { me.lastT = Date.now(); if (v.currentTime > 1) { me.lastPos = v.currentTime; if (v.duration && isFinite(v.duration)) me.lastDur = v.duration; } if (me.osdOn) me.drawProgress(); });
     v.addEventListener('error', function () { me.fail(); });
     v.addEventListener('ended', function () { me.ended(); });
-    v.addEventListener('pause', function () { if (!me.dead && !v.ended) me.save(); });
+    v.addEventListener('pause', function () { if (!me.dead && !v.ended) { me.save(); if (me.hadPlay && me.mode !== 'live') HL.sync.soon(1500); } });
     this._ku = function (e) { if (me.hd && me.hd.code === e.keyCode) me.hd.up = Date.now(); };
     document.addEventListener('keyup', this._ku, true);
     v.addEventListener('seeked', function () { if (!me.dead && me.hadPlay) me.save(); });
@@ -270,7 +270,7 @@ HL.screens.player = {
     var eps = this.params.episodes, i = eps.indexOf(this.item);
     if (i < 0 || i >= eps.length - 1) return false;
     HL.toast('الحلقة الجاية: ' + (eps[i + 1].title || eps[i + 1].num));
-    this.start(eps[i + 1]);
+    this.start(eps[i + 1]); HL.sync.soon(1500);
     return true;
   },
   zap: function (d) {
@@ -404,7 +404,7 @@ HL.screens.player = {
     this.dead = true;
     if (this._ku) document.removeEventListener('keyup', this._ku, true);
     if (this._mm) { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); }
-    if (this.mode !== 'live') this.save();
+    if (this.mode !== 'live') { this.save(); HL.sync.soon(600); }
     clearInterval(this.clockT); clearTimeout(this.osdT); clearTimeout(this.seekT); clearTimeout(this.numT); clearTimeout(this.rcT);
     this.kill();
     if (this.params.onClose) this.params.onClose();
@@ -441,6 +441,7 @@ HL.player = {
     var n = HL.store.get('natpend', null); if (!n || n.u !== u) return;
     var l = HL.store.get(n.sk, []);
     for (var i = 0; i < l.length; i++) if (l[i].key === n.key && l[i].ts >= ts) return;
+    if (HL.sync.newer(n.sk, { k: n.m, id: n.it.id, seriesId: n.it.seriesId }, ts)) return;
     HL.recent.progress(n.m, n.it, pos / 1000, dur / 1000, n.sk, ts);
     var s = HL.screen.top(); if (s && s.cont) s.cont();
   }

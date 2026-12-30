@@ -17,7 +17,7 @@ HL.accounts = {
   },
   remove: function (id) {
     HL.accounts.save(HL.accounts.list().filter(function (a) { return a.id !== id; }));
-    HL.store.del('fav_' + id); HL.store.del('recent_' + id); HL.store.del('upd_' + id); HL.cache.drop(id);
+    HL.store.del('fav_' + id); HL.store.del('recent_' + id); HL.store.del('upd_' + id); HL.store.del('sync_' + id); HL.cache.drop(id);
     if (HL.store.get('accId') === id) HL.store.del('accId');
   },
   fixServer: function (s) {
@@ -347,10 +347,16 @@ HL.prof = {
   add: function (name, c) {
     var l = HL.prof.list(); if (l.length >= 5) return null;
     var p = { id: 'p' + Date.now().toString(36), name: name, c: c };
-    l.push(p); HL.prof.save(l); return p;
+    if (l.some(function (x) { return x.s; })) p.s = 'n' + HL.uid(10).toLowerCase();
+    l.push(p); HL.prof.save(l); HL.sync.mark(HL.api.acc(), '*', 'prof:' + p.s, Date.now()); return p;
   },
-  edit: function (id, name, c) { var l = HL.prof.list(); l.forEach(function (p) { if (p.id === id) { p.name = name; p.c = c; } }); HL.prof.save(l); },
+  edit: function (id, name, c) { var l = HL.prof.list(); l.forEach(function (p) { if (p.id === id) { p.name = name; p.c = c; if (p.s) HL.sync.dirtyProf = p.s; } }); HL.prof.save(l); if (HL.sync.dirtyProf) HL.sync.mark(HL.api.acc(), '*', 'prof:' + HL.sync.dirtyProf, Date.now()); HL.sync.dirtyProf = null; },
   remove: function (id) {
+    var s = (HL.prof.list().filter(function (p) { return p.id === id; })[0] || {}).s;
+    HL.prof.drop(id);
+    if (s) HL.sync.mark(HL.api.acc(), '*', 'prof:' + s, Date.now());
+  },
+  drop: function (id) {
     var l = HL.prof.list().filter(function (p) { return p.id !== id; });
     HL.prof.save(l);
     if (HL.store.get('profile', 'p1') === id) HL.prof.use(l[0].id);
@@ -370,9 +376,10 @@ HL.fav = {
   toggle: function (it) {
     var list = HL.fav.all(), k = it.k + ':' + it.id, i;
     for (i = 0; i < list.length; i++) if (list[i].key === k) break;
-    if (i < list.length) { list.splice(i, 1); HL.store.set(HL.fav.key(), list); return false; }
+    var mk = function () { HL.sync.mark(HL.api.acc(), HL.prof.cur(), 'f:' + k, Date.now()); };
+    if (i < list.length) { list.splice(i, 1); HL.store.set(HL.fav.key(), list); mk(); return false; }
     list.unshift({ key: k, k: it.k, id: it.id, name: it.name, logo: it.logo, url: it.url || '', ext: it.ext || '', num: it.num || 0, cat: it.cat || '', episodes: it.episodes ? 1 : 0 });
-    HL.store.set(HL.fav.key(), list.slice(0, 500));
+    HL.store.set(HL.fav.key(), list.slice(0, 500)); mk();
     return true;
   }
 };
@@ -384,11 +391,19 @@ HL.recent = {
     sk = sk || HL.recent.key();
     var list = HL.store.get(sk, []).filter(function (x) { return x.key !== e.key && !(e.seriesId && x.seriesId === e.seriesId); });
     e.ts = e.ts || Date.now(); list.unshift(e); HL.store.set(sk, list.slice(0, 60));
-    if (e.k !== 'live') HL.recent.mirror({ sk: sk, e: e });
+    if (e.k !== 'live') { HL.recent.mirror({ sk: sk, e: e }); HL.recent.tell(sk, HL.sync.rk(e)); }
+  },
+  /* let the other TVs of the home know */
+  tell: function (sk, k, t) { var a = HL.api.acc(), p = a && HL.sync.profOf(a, sk, 'recent'); if (p) HL.sync.mark(a, p, k, t); },
+  clear: function () {
+    var sk = HL.recent.key(), l = HL.store.get(sk, []), n = Date.now(); HL.store.set(sk, []);
+    l.forEach(function (e) { if (e.k !== 'live') HL.recent.tell(sk, HL.sync.rk(e), n); });
   },
   remove: function (key, sk) {
     sk = sk || HL.recent.key();
+    var was = HL.store.get(sk, []).filter(function (x) { return x.key === key; })[0];
     HL.store.set(sk, HL.store.get(sk, []).filter(function (x) { return x.key !== key; }));
+    if (was && was.k !== 'live') HL.recent.tell(sk, HL.sync.rk(was), Date.now());
     var n = HL.store.get('natpend', null); if (n && n.key === key) HL.store.del('natpend');
     if (key.indexOf('live:')) HL.recent.mirror({ sk: sk, gone: key });
   },
@@ -417,7 +432,7 @@ HL.recent = {
       var l = HL.store.get(m.sk, []), key = m.gone || (m.e && m.e.key), old = null, i;
       for (i = 0; i < l.length; i++) if (l[i].key === key) old = l[i];
       if (m.gone) { if (!old || old.ts > m.t) return false; HL.store.set(m.sk, l.filter(function (x) { return x.key !== key; })); return true; }
-      if (!m.e || (old && old.ts >= m.e.ts)) return false;
+      if (!m.e || (old && old.ts >= m.e.ts) || HL.sync.newer(m.sk, m.e, m.e.ts)) return false;
       HL.recent.put(m.e, m.sk); return true;
     })['catch'](function () { return false; });
   },
