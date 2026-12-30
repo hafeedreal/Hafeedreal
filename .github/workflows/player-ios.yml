@@ -49,12 +49,6 @@ jobs:
           sleep 45
           xcrun simctl io $ID screenshot shot.png
           xcrun simctl spawn $ID launchctl list | grep ly.hazzaz.player
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: simulator-screenshot
-          path: shot.png
-          if-no-files-found: warn
       - name: Publish download link
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,4 +56,4 @@ jobs:
           LATEST=$(git ls-remote origin refs/heads/player-app | cut -f1)
           if [ "$LATEST" != "$GITHUB_SHA" ]; then echo "newer commit exists"; exit 0; fi
           gh release delete player-ios-latest -y --cleanup-tag || true
-          gh release create player-ios-latest PlayerQuiz.ipa --target player-app --title "من هذا اللاعب — iPhone" --notes "Unsigned IPA of the player game. Sign it with your own certificate before installing." --latest=false
+          gh release create player-ios-latest PlayerQuiz.ipa $(ls shot.png 2>/dev/null) --target player-app --title "من هذا اللاعب — iPhone" --notes "Unsigned IPA of the player game. Sign it with your own certificate before installing." --latest=false
