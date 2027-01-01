@@ -71,9 +71,7 @@ HL.ui.ask = function (title, ph, cb) {
   setTimeout(function () { var i = HL.$('#ask-q', m.el); if (i) { HL.nav.focus(i, true); } }, 50);
 };
 HL.ui.find = function (items, q) {
-  var t = HL.norm(q), r = [];
-  for (var i = 0; i < items.length; i++) if (HL.norm(items[i].name).indexOf(t) >= 0) r.push(items[i]);
-  return r;
+  var c = HL.find.make(q); return c ? HL.find.list(items, c) : [];
 };
 
 /* open anything (live/vod/series/ep entry) */
@@ -456,12 +454,38 @@ HL.screens.grid = {
   search: function (catEl) {
     var me = this, kind = this.params.kind;
     HL.ui.ask(kind === 'vod' ? 'بحث في الأفلام' : 'بحث في المسلسلات', 'اكتب اسم ' + (kind === 'vod' ? 'الفيلم' : 'المسلسل') + ' أو جزء منه', function (q) {
-      me.found = HL.ui.find(me.d.items, q); me.foundQ = q;
-      me.curCat = null; me.showCat('?' + q, catEl);
-      HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q;
-      var f = HL.$('.poster', me.grid); HL.nav.focus(f || catEl);
-      if (!me.found.length) HL.toast('ما لقيناش حاجة باسم «' + q + '»');
+      me.seek(q, catEl);
     });
+  },
+  /* look in the whole catalogue; while it is still being collected, show what was found and go on */
+  seek: function (q, catEl) {
+    var me = this, kind = this.params.kind, c = HL.find.make(q), id = '?' + q, first = true, shown = -1, cur0 = HL.nav.cur;
+    if (!c) { HL.toast('اكتب حرفين على الأقل'); return; }
+    if (this.d.lazy) HL.ix.hurry();
+    this.curCat = null; this.found = []; this.showCat(id, catEl); HL.loading(this.grid, 'ندوّروا…');
+    var on = function () { return me.curCat === id && document.body.contains(me.grid); };
+    (function look() {
+      if (!on()) return;
+      var end = !me.d.lazy || HL.ix.done(kind) || (!HL.ix.run && first !== true);
+      HL.ix.find(kind, c, 300, on).then(function (r) {
+        if (!r || !on()) return;
+        if (end && !r.length && me.d.lazy && first !== 2 && HL.ix.renew([kind])) { first = 2; end = false; }
+        if (r.length !== shown || end) {
+          var cur = HL.nav.cur, at = cur && me.grid.contains(cur) && !first ? (me.list[+cur.getAttribute('data-i')] || {}).id : null;
+          if (r.length !== shown && (r.length || end)) {
+            me.found = r; me.renderCat(id, r);
+            var k = -1; if (at != null) r.some(function (x, n) { if (x.id === at) { k = n; return true; } return false; });
+            if (at != null) HL.nav.focus(HL.$('.poster[data-i="' + Math.max(0, k) + '"]', me.grid) || HL.$('.poster', me.grid) || catEl, true);
+            else if (r.length && shown <= 0 && (!cur || cur === catEl || cur === cur0 || !document.body.contains(cur))) HL.nav.focus(HL.$('.poster', me.grid));
+          }
+          shown = r.length;
+        }
+        HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q + (end ? '' : ' — ندوّروا في كل الأقسام ' + HL.ix.pct([kind]) + '%');
+        if (!r.length) { if (end) { if (!HL.nav.cur || !document.body.contains(HL.nav.cur)) HL.nav.focus(catEl); HL.toast(me.d.lazy && !HL.ix.done(kind) ? 'النت ضعيف — ما كملناش البحث، عاود بعد شوية' : 'ما لقيناش حاجة باسم «' + q + '»'); } else HL.$('.ccount', me.body).textContent = ''; }
+        if (first !== 2) first = false;
+        if (!end) setTimeout(look, 1200);
+      }, function (e) { if (on()) HL.errBox(me.grid, HL.netMsg(e), function () { me.seek(q, catEl); }); });
+    })();
   },
   showCat: function (id, catEl) {
     if (this.curCat === id) return;
@@ -867,10 +891,10 @@ HL.screens.search = {
     this.el.innerHTML = HL.ui.top('البحث') + '<div class="page"><div class="sbox">' + HL.ico.search +
       '<input class="in sin f default" id="q" placeholder="اكتب اسم قناة أو فيلم أو مسلسل…" autocomplete="off"></div><div class="sres scroller" data-margin="60"><div class="empty"><div class="eicon">' + HL.ico.search + '</div><div>دوس OK على خانة البحث واكتب</div></div></div></div>';
     var me = this, q = HL.$('#q', this.el);
-    this.ready = Promise.all(['live', 'vod', 'series'].map(function (k) { return HL.db.load(k).catch(function () { return null; }); }));
+    HL.ix.hurry();
     var run = HL.debounce(function () { me.search(q.value); }, 450);
     q.addEventListener('input', run);
-    q.addEventListener('keydown', function (e) { if (e.keyCode === 13) { e.preventDefault(); e.stopPropagation(); q.blur(); me.search(q.value); var f = HL.$('.sres .f', me.el); if (f) HL.nav.focus(f); } });
+    q.addEventListener('keydown', function (e) { if (e.keyCode === 13) { e.preventDefault(); e.stopPropagation(); q.blur(); me.jump = true; me.search(q.value); } else me.jump = false; });
     HL.$('.sres', this.el).onclick = function (e) {
       var b = e.target.closest('[data-k]'); if (!b) return;
       var k = b.getAttribute('data-k'), i = +b.getAttribute('data-i'), list = me.res[k];
@@ -878,25 +902,48 @@ HL.screens.search = {
     };
   },
   search: function (text) {
-    var me = this, box = HL.$('.sres', this.el), t = HL.norm(text);
-    if (t.length < 2) { box.innerHTML = '<div class="empty small">اكتب حرفين على الأقل</div>'; return; }
+    var me = this, box = HL.$('.sres', this.el), c = HL.find.make(text), no = this.no = (this.no || 0) + 1, shown = '', first = true;
+    if (!c) { box.innerHTML = '<div class="empty small">اكتب حرفين على الأقل</div>'; return; }
     box.innerHTML = '<div class="loading"><div class="spin"></div></div>';
-    this.ready.then(function (all) {
-      var kinds = ['live', 'vod', 'series'], names = { live: 'القنوات', vod: 'الأفلام', series: 'المسلسلات' }, h = '';
-      me.res = {};
-      kinds.forEach(function (k, j) {
-        var d = all[j]; if (!d) { me.res[k] = []; return; }
-        var r = []; for (var i = 0; i < d.items.length && r.length < 60; i++) if (HL.norm(d.items[i].name).indexOf(t) >= 0) r.push(d.items[i]);
-        me.res[k] = r;
-        if (!r.length) return;
-        h += '<h3 class="rowt">' + HL.ico[k === 'vod' ? 'movie' : k] + ' ' + names[k] + ' <small>' + r.length + '</small></h3><div class="hrow hscroller">' +
-          r.map(function (it, i) {
-            return k === 'live' ? '<button class="ch tilech f" data-k="live" data-i="' + i + '" data-group="r-live">' + HL.img(it.logo, 'clogo', it.name) + '<span class="cname">' + HL.esc(it.name) + '</span></button>'
-              : HL.ui.poster(it, i).replace('class="poster f"', 'class="poster f" data-k="' + k + '"').replace('data-group="grid"', 'data-group="r-' + k + '"');
-          }).join('') + '</div>';
+    var kinds = ['live', 'vod', 'series'], on = function () { return me.no === no && document.body.contains(box); };
+    HL.ix.hurry();
+    (function look() {
+      if (!on()) return;
+      var lazy = HL.db.lazyOn('vod'), end = !lazy || (HL.ix.done('vod') && HL.ix.done('series')) || (!HL.ix.run && first !== true);
+      var err = 0;
+      Promise.all(kinds.map(function (k) { return HL.ix.find(k, c, 60, on)['catch'](function () { err++; return []; }); })).then(function (all) {
+        if (!on()) return;
+        if (end && lazy && first !== 2 && !all.some(function (r) { return r && r.length; }) && HL.ix.renew(['vod', 'series'])) { first = 2; end = false; }
+        if (err === 3) { HL.errBox(box, 'ما قدرناش نتصلو بالسيرفر', function () { me.search(text); }); return; }
+        var sig = all.map(function (r) { return r ? r.length + ':' + (r[0] ? r[0].id : '') : ''; }).join('|');
+        if (sig !== shown || end) { me.show(all, kinds, sig !== shown || first); shown = sig; }
+        var any = all.some(function (r) { return r && r.length; }), old = HL.$('.seekn', box); if (old) old.parentNode.removeChild(old);
+        if (!end) box.insertAdjacentHTML(any ? 'beforeend' : 'afterbegin', '<div class="empty small seekn">ندوّروا في كل الأفلام والمسلسلات… ' + HL.ix.pct() + '%</div>');
+        else if (!any && lazy && !(HL.ix.done('vod') && HL.ix.done('series'))) HL.errBox(box, 'النت ضعيف — ما كملناش البحث في كل الأقسام', function () { me.search(text); });
+        else if (!any) box.innerHTML = '<div class="empty small">ما لقيناش حاجة بالاسم هذا</div>';
+        if (first !== 2) first = false;
+        if (!end) setTimeout(look, 1200);
       });
-      box.innerHTML = h || '<div class="empty small">ما لقيناش حاجة بالاسم هذا</div>';
+    })();
+  },
+  show: function (all, kinds, draw) {
+    if (!draw) return;
+    var me = this, box = HL.$('.sres', this.el), names = { live: 'القنوات', vod: 'الأفلام', series: 'المسلسلات' }, h = '';
+    var cur = HL.nav.cur, at = cur && box.contains(cur) ? cur.getAttribute('data-k') : null, aid = at ? (me.res[at][+cur.getAttribute('data-i')] || {}).id : null;
+    me.res = {};
+    kinds.forEach(function (k, j) {
+      var r = me.res[k] = all[j] || []; if (!r.length) return;
+      h += '<h3 class="rowt">' + HL.ico[k === 'vod' ? 'movie' : k] + ' ' + names[k] + ' <small>' + r.length + '</small></h3><div class="hrow hscroller">' +
+        r.map(function (it, i) {
+          return k === 'live' ? '<button class="ch tilech f" data-k="live" data-i="' + i + '" data-group="r-live">' + HL.img(it.logo, 'clogo', it.name) + '<span class="cname">' + HL.esc(it.name) + '</span></button>'
+            : HL.ui.poster(it, i).replace('class="poster f"', 'class="poster f" data-k="' + k + '"').replace('data-group="grid"', 'data-group="r-' + k + '"');
+        }).join('') + '</div>';
     });
+    box.innerHTML = h;
+    if (at) {
+      var n = 0; me.res[at].some(function (x, i) { if (x.id === aid) { n = i; return true; } return false; });
+      HL.nav.focus(HL.$('[data-k="' + at + '"][data-i="' + n + '"]', box) || HL.$('.f', box) || HL.$('#q', me.el), true);
+    } else if (me.jump) { var f = HL.$('.f', box); if (f) { me.jump = false; HL.nav.focus(f); } }
   }
 };
 

@@ -9,7 +9,7 @@
 <script>
 /* self-update: a newer copy of the app downloaded from the site is used instead of the one inside the package */
 (function () {
-  var B = '3.5.0';
+  var B = '3.5.1';
   function newer(a, b) { a = String(a).split('.'); b = String(b).split('.'); for (var i = 0; i < Math.max(a.length, b.length); i++) { var x = +a[i] || 0, y = +b[i] || 0; if (x !== y) return x > y; } return false; }
   var o = null;
   try {
@@ -56,7 +56,7 @@
     try { (0, eval)(o.js); return; }
     catch (e) { try { localStorage.setItem('hl_ota_bad', o.v); } catch (x) { } location.reload(); return; }
   }
-  var f = ['js/config.js', 'js/core.js', 'js/api.js', 'js/license.js', 'js/sync.js', 'js/player.js', 'js/screens.js', 'js/app.js'];
+  var f = ['js/config.js', 'js/core.js', 'js/api.js', 'js/license.js', 'js/sync.js', 'js/find.js', 'js/player.js', 'js/screens.js', 'js/app.js'];
   for (var i = 0; i < f.length; i++) document.write('<script src="' + f[i] + '"><\/script>');
 })();
 </script>

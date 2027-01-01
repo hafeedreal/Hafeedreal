@@ -17,7 +17,7 @@ HL.accounts = {
   },
   remove: function (id) {
     HL.accounts.save(HL.accounts.list().filter(function (a) { return a.id !== id; }));
-    HL.store.del('fav_' + id); HL.store.del('recent_' + id); HL.store.del('upd_' + id); HL.store.del('sync_' + id); HL.cache.drop(id);
+    HL.store.del('fav_' + id); HL.store.del('recent_' + id); HL.store.del('upd_' + id); HL.store.del('sync_' + id); HL.cache.drop(id); HL.ix.drop(id);
     if (HL.store.get('accId') === id) HL.store.del('accId');
   },
   fixServer: function (s) {
@@ -259,7 +259,7 @@ HL.db = {
       if (i >= full.length) {
         HL.db.data = {}; HL.db.pending = {}; HL.db.m3uRaw = null;
         full.forEach(function (k) { HL.db.data[k] = HL.db.build(k, got[k].cats, got[k].items); });
-        HL.store.set('upd_' + a.id, Date.now());
+        HL.store.set('upd_' + a.id, Date.now()); HL.ix.stale();
         return Promise.resolve();
       }
       var k = full[i++]; if (step) step(k, i, full.length);

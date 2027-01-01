@@ -11,6 +11,8 @@ HL.app = {
     document.addEventListener('click', function (e) {
       var f = e.target.closest && e.target.closest('input.f'); if (f) HL.nav.focus(f, true);
     });
+    /* the light search index is collected while the TV stands still */
+    setInterval(function () { try { HL.ix.quiet(); } catch (e) { } }, 15000);
     setInterval(function () { var c = HL.clock(); HL.$$('.clk').forEach(function (x) { x.textContent = c; }); }, 15000);
     /* leaving the app any way (home button, YouTube button, TV off): save the position first */
     var leave = function (stop) {
