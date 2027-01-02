@@ -483,7 +483,7 @@ HL.screens.grid = {
         HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q + (end ? '' : ' — ندوّروا في كل الأقسام… ' + HL.ix.count([kind]));
         if (!r.length) { if (end) { if (!HL.nav.cur || !document.body.contains(HL.nav.cur)) HL.nav.focus(catEl); HL.toast(me.d.lazy && !HL.ix.done(kind) ? 'النت ضعيف — ما كملناش البحث، عاود بعد شوية' : 'ما لقيناش حاجة باسم «' + q + '»'); } else HL.$('.ccount', me.body).textContent = ''; }
         if (first !== 2) first = false;
-        if (!end) setTimeout(look, 1200);
+        if (!end) { HL.ix.fast = Date.now() + 20000; setTimeout(look, 1200); }
       }, function (e) { if (on()) HL.errBox(me.grid, HL.netMsg(e), function () { me.seek(q, catEl); }); });
     })();
   },
@@ -922,7 +922,7 @@ HL.screens.search = {
         else if (!any && lazy && !(HL.ix.done('vod') && HL.ix.done('series'))) HL.errBox(box, 'النت ضعيف — ما كملناش البحث في كل الأقسام', function () { me.search(text); });
         else if (!any) box.innerHTML = '<div class="empty small">ما لقيناش حاجة بالاسم هذا</div>';
         if (first !== 2) first = false;
-        if (!end) setTimeout(look, 1200);
+        if (!end) { HL.ix.fast = Date.now() + 20000; setTimeout(look, 1200); }
       });
     })();
   },
