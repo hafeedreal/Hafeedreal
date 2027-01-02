@@ -47,93 +47,203 @@ HL.find = {
   top: function (r, max) { r.sort(function (a, b) { return b[0] - a[0] || a[1] - b[1]; }); return max ? r.slice(0, max) : r; }
 };
 
+/* ---------- the light index of the whole catalogue (TVs: the lists themselves are opened category by category) ----------
+   One question to the server for all the films and one for all the series, read little by little — like every other player does.
+   Never many questions one after the other: some servers take that for an attack and close the door on the house. */
 HL.ix = {
-  m: {}, run: null, fast: 0, fails: 0, wait: 0,
-  AGE: 20 * 3600e3,
+  m: {}, run: null, fast: 0, wait: 0, lastBad: 0, bads: 0, t0: Date.now(), first: 'vod', PART: 800,
+  AGE: 48 * 3600e3,
   hide: function () { return HL.settings().hideAdult ? 1 : 0; },
-  key: function (kind) { return 'ix:' + (HL.api.acc() || {}).id + ':' + kind + ':' + HL.ix.hide(); },
-  /* { rows: [[id, name, logo, cat, rating, ext, year, folded]], done: {cat: 1}, n: number of categories, t: when it was completed } */
+  key: function (kind) { return (HL.api.acc() || {}).id + ':' + kind + ':' + HL.ix.hide(); },
+  /* kept in a place of its own, so it never delays the channel lists */
+  open: function () {
+    if (HL.ix._p) return HL.ix._p;
+    HL.ix._p = new Promise(function (res) {
+      var done = false, fin = function (v) { if (!done) { done = true; res(v); } };
+      setTimeout(function () { fin(null); }, 6000);
+      try {
+        var r = indexedDB.open('hl_index', 1);
+        r.onupgradeneeded = function () { try { r.result.createObjectStore('p'); } catch (e) { } };
+        r.onsuccess = function () { fin(r.result); }; r.onerror = function () { fin(null); };
+      } catch (e) { fin(null); }
+    });
+    return HL.ix._p;
+  },
+  tx: function (mode, fn) {
+    return HL.ix.open().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (res) {
+        var done = false, out = {}, fin = function (v) { if (!done) { done = true; res(v); } };
+        setTimeout(function () { fin(null); }, 20000);
+        try { var t = db.transaction('p', mode); t.oncomplete = function () { fin(out); }; t.onerror = t.onabort = function () { fin(null); }; fn(t.objectStore('p'), out); } catch (e) { fin(null); }
+      });
+    });
+  },
+  blank: function (key, kind) { return { key: key, kind: kind, parts: [], n: 0, t: 0, done: {}, saved: 0 }; },
+  /* parts: [{ d: "id\tname\tlogo\tcat\trating\text\tyear" lines, f: folded names, one on a line, c: how many }] */
   load: function (kind) {
     var key = HL.ix.key(kind), m = HL.ix.m[key];
     if (m) return m.p || Promise.resolve(m);
-    m = HL.ix.m[key] = { key: key, kind: kind, rows: [], seen: {}, done: {}, n: 0, t: 0 };
-    m.p = HL.cache.req('readonly', function (st) { return st.get(key); }).then(function (c) {
-      if (c && c.rows) { m.rows = c.rows; m.done = c.done || {}; m.n = c.n || 0; m.t = c.at || 0; c.rows.forEach(function (r) { m.seen[r[0]] = 1; }); }
+    m = HL.ix.m[key] = HL.ix.blank(key, kind);
+    m.p = HL.ix.tx('readonly', function (st, out) {
+      var q = st.get(key);
+      q.onsuccess = function () {
+        var h = out.h = q.result; out.l = []; if (!h) return;
+        for (var i = 0; i < h.parts; i++) (function (i) { var g = st.get(key + '#' + i); g.onsuccess = function () { out.l[i] = g.result; }; })(i);
+      };
+    }).then(function (o) {
+      var h = o && o.h, ok = !!h; if (ok) for (var i = 0; i < h.parts; i++) if (!o.l[i]) ok = false;
+      if (ok) { m.parts = o.l; m.t = h.t || 0; m.done = h.done || {}; m.saved = h.parts; m.parts.forEach(function (p) { m.n += p.c; }); }
+      else if (HL.store.get('ixt_' + key, 0)) HL.store.del('ixt_' + key);
       m.p = null; return m;
-    }, function () { m.p = null; return m; });
+    });
     return m.p;
   },
-  save: function (m) { HL.cache.req('readwrite', function (st) { return st.put({ rows: m.rows, done: m.done, n: m.n, at: m.t }, m.key); }); },
-  reset: function () { HL.ix.m = {}; HL.ix.fails = 0; HL.ix.wait = 0; },
-  /* the "تحديث" button: everything again */
-  stale: function () {
-    ['vod', 'series'].forEach(function (k) { HL.ix.load(k).then(function (m) { m.t = m.t ? 1 : 0; HL.ix.save(m); }); });
+  /* only what is new is written */
+  save: function (m, all) {
+    var from = all ? 0 : Math.max(0, m.saved - 1);
+    HL.ix.tx('readwrite', function (st) {
+      for (var i = from; i < m.parts.length; i++) st.put(m.parts[i], m.key + '#' + i);
+      st.put({ parts: m.parts.length, t: m.t, done: m.done }, m.key);
+    });
+    m.saved = m.parts.length;
+    if (m.t) HL.store.set('ixt_' + m.key, Date.now());
   },
-  drop: function (id) { ['vod', 'series'].forEach(function (k) { [0, 1].forEach(function (h) { HL.cache.req('readwrite', function (st) { return st['delete']('ix:' + id + ':' + k + ':' + h); }); }); }); HL.ix.reset(); },
-  row: function (it) { return [it.id, it.name, it.logo, it.cat, it.rating || '', it.ext || '', it.year || '', HL.fold(it.name)]; },
-  item: function (kind, r) {
-    var d = HL.db.data[kind], it = d && d.byId[r[0]]; if (it) return it;
-    return kind === 'vod' ? { k: 'vod', id: r[0], name: r[1], logo: r[2], cat: r[3], rating: r[4], ext: r[5] || 'mp4', added: 0 } : { k: 'series', id: r[0], name: r[1], logo: r[2], cat: r[3], rating: r[4], plot: '', year: r[6], added: 0 };
+  reset: function () { HL.ix.m = {}; HL.ix.wait = 0; HL.ix.bads = 0; },
+  /* the "تحديث" button: collect again at the next search */
+  stale: function () { ['vod', 'series'].forEach(function (k) { HL.ix.load(k).then(function (m) { if (m.t) { m.t = 1; HL.ix.save(m); } }); }); },
+  drop: function (id) {
+    ['vod', 'series'].forEach(function (k) { [0, 1].forEach(function (h) {
+      var key = id + ':' + k + ':' + h; HL.store.del('ixt_' + key);
+      HL.ix.tx('readwrite', function (st) { var q = st.get(key); q.onsuccess = function () { var n = q.result ? q.result.parts : 0; st['delete'](key); for (var i = 0; i < n; i++) st['delete'](key + '#' + i); }; });
+    }); });
+    HL.ix.reset();
   },
-  busy: function () { return HL.sync.watching() || Date.now() - (HL.app.keyT || 0) < 6000; },
-  /* go over the categories one by one. Searching now: three together. In the background: one, with a rest, never while watching or pressing */
-  start: function () {
-    if (HL.ix.run || Date.now() < HL.ix.wait || !HL.api.acc() || !HL.db.lazyOn('vod')) return HL.ix.run || Promise.resolve();
-    var acc = HL.api.acc().id, hide = HL.ix.hide(), alive = function () { var a = HL.api.acc(); return a && a.id === acc && HL.ix.hide() === hide; };
-    var p = HL.ix.kind('vod', alive).then(function () { return alive() && HL.ix.kind('series', alive); });
-    HL.ix.run = p.then(function () { HL.ix.run = null; }, function () { HL.ix.run = null; HL.ix.wait = Date.now() + 60000; });
-    return HL.ix.run;
-  },
-  kind: function (kind, alive) {
-    return Promise.all([HL.ix.load(kind), HL.db.load(kind)]).then(function (r) {
-      var m = r[0], d = r[1];
-      if (!d.lazy || (m.t && !m.force && Date.now() - m.t < HL.ix.AGE)) return;
-      /* a refresh works on a fresh copy; the old one keeps answering until the new one is ready */
-      var w = m.t ? { key: m.key, kind: kind, rows: [], seen: {}, done: {}, n: 0, t: 0 } : m;
-      w.n = d.cats.length; m.n = m.n || w.n; m.fresh = w === m ? null : w;
-      var todo = d.cats.filter(function (c) { return !w.done[c.id]; }), again = [], since = 0, bad = 0;
-      var add = function (c, items) {
-        items.forEach(function (it) { if (!w.seen[it.id]) { w.seen[it.id] = 1; w.rows.push(HL.ix.row(it)); } });
-        w.done[c.id] = 1; bad = 0;
-        if (w === m && ++since >= 25) { since = 0; HL.ix.save(w); }
-      };
-      var one = function () {
-        if (!alive()) return Promise.reject({});
-        var c = todo.shift() || null; if (!c) return Promise.resolve();
-        if (d.loaded[c.id]) { add(c, d.byCat[c.id] || []); return one(); }
-        var rest = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
-        var ready = function () { return !alive() || HL.ix.fast > Date.now() || !HL.ix.busy() ? Promise.resolve() : rest(1500).then(ready); };
-        return ready().then(function () {
-          return HL.api.call(kind === 'vod' ? 'get_vod_streams' : 'get_series', { category_id: c.id }).then(function (raw) {
-            var items = HL.db.mapItems(kind, raw);
-            if (HL.ix.hide()) items = items.filter(function (it) { return !HL.db.adult(it.name); });
-            add(c, items);
-          }, function () { if (++bad > 4) throw {}; if (!c.re) { c.re = 1; todo.push(c); } else again.push(c); return rest(1200); });
-        }).then(function () { return HL.ix.fast > Date.now() ? null : rest(450); }).then(one);
-      };
-      var quietly = function (p) { p.then(null, function () { }); return p; };
-      var three = [quietly(one())], more = setInterval(function () { if (HL.ix.fast > Date.now() && three.length < 3) three.push(quietly(one())); }, 300);
-      var end = function () { clearInterval(more); d.cats.forEach(function (c) { delete c.re; }); };
-      return three[0].then(function () { return Promise.all(three); }).then(function () {
-        end(); m.fresh = null; m.force = 0;
-        if (!again.length) w.t = Date.now(); else if (w === m) w.t = 0;
-        if (w !== m && w.t) { m.rows = w.rows; m.seen = w.seen; m.done = w.done; m.n = w.n; m.t = w.t; }
-        HL.ix.save(m);
-      }, function (e) { end(); m.fresh = null; m.force = 0; HL.ix.save(m); throw e; });
+  add: function (w, items) {
+    var clean = function (v) { return v == null ? '' : String(v).replace(/[\t\r\n]+/g, ' '); };
+    if (!w.seen) { w.seen = {}; w.parts.forEach(function (p) { p.d.split('\n').forEach(function (l) { w.seen[l.slice(0, l.indexOf('\t'))] = 1; }); }); }
+    items.forEach(function (it) {
+      var id = typeof it.id === 'number' ? '' + it.id : '"' + it.id; if (it.id == null || !it.name || w.seen[id]) return; w.seen[id] = 1;
+      var p = w.parts[w.parts.length - 1]; if (!p || p.c >= HL.ix.PART) w.parts.push(p = { d: '', f: '', c: 0 });
+      var z = p.c ? '\n' : ''; p.c++; w.n++;
+      p.d += z + [id, clean(it.name), clean(it.logo), clean(it.cat), clean(it.rating), clean(it.ext), clean(it.year)].join('\t'); p.f += z + HL.fold(it.name);
     });
   },
-  /* 0..100, or 100 when the catalogue is known */
-  pct: function (kinds) {
-    var a = 0, b = 0;
-    (kinds || ['vod', 'series']).forEach(function (k) { var m = HL.ix.m[HL.ix.key(k)]; if (m && m.t && !m.force) { a++; b++; return; } b++; var w = m && (m.fresh || m); if (w && w.n && !w.t) a += Object.keys(w.done).length / w.n; });
-    return Math.min(99, Math.floor(a / b * 100)) + (a === b ? 1 : 0);
+  item: function (kind, line) {
+    var r = line.split('\t'), id = r[0].charAt(0) === '"' ? r[0].slice(1) : +r[0], d = HL.db.data[kind], it = d && d.byId[id]; if (it) return it;
+    return kind === 'vod' ? { k: 'vod', id: id, name: r[1], logo: r[2], cat: r[3], rating: r[4], ext: r[5] || 'mp4', added: 0 } : { k: 'series', id: id, name: r[1], logo: r[2], cat: r[3], rating: r[4], plot: '', year: r[6], added: 0 };
+  },
+  watching: function () { var s = HL.screen.top(); return !!(s && s.name === 'player' && !s.dead); },
+  busy: function (ms) { return HL.ix.watching() || Date.now() - (HL.app.keyT || 0) < (ms || 6000); },
+  rest: function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); },
+  /* somebody is waiting for the result */
+  now: function () { return HL.ix.fast > Date.now(); },
+  start: function (bg) {
+    if (HL.ix.run || Date.now() < HL.ix.wait || !HL.api.acc() || !HL.db.lazyOn('vod')) return;
+    var acc = HL.api.acc().id, hide = HL.ix.hide(), alive = function () { var a = HL.api.acc(); return !!a && a.id === acc && HL.ix.hide() === hide; };
+    var order = HL.ix.first === 'series' ? ['series', 'vod'] : ['vod', 'series'];
+    var p = HL.ix.kind(order[0], alive, bg).then(function () { return alive() && HL.ix.kind(order[1], alive, bg); });
+    HL.ix.run = p.then(function () { HL.ix.run = null; HL.ix.bads = 0; }, function (e) {
+      HL.ix.run = null; if (e && (e.code === 'watch' || e.code === 'gone')) return;
+      /* the server did not answer: leave it alone — 5 minutes, 10, 20 … */
+      HL.ix.lastBad = Date.now(); HL.ix.wait = Date.now() + 300000 * Math.pow(2, Math.min(5, HL.ix.bads++));
+    });
+  },
+  kind: function (kind, alive, bg) {
+    return Promise.all([HL.ix.load(kind), HL.db.load(kind)]).then(function (r) {
+      var m = r[0], d = r[1];
+      if (!d.lazy || (m.t && !m.force && (bg || Date.now() - m.t < HL.ix.AGE))) return;
+      /* a refresh works on a fresh copy; the old one keeps answering until the new one is ready */
+      var w = m.t ? HL.ix.blank(m.key, kind) : m, ok = {}, hide = HL.ix.hide();
+      d.cats.forEach(function (c) { ok[c.id] = 1; });
+      var take = function (raw) {
+        var items = HL.db.mapItems(kind, raw);
+        if (hide) items = items.filter(function (it) { return ok[it.cat] && !HL.db.adult(it.name); });
+        HL.ix.add(w, items); if (w === m && m.parts.length - m.saved >= 8) HL.ix.save(m);
+      };
+      var go = Object.keys(w.done).length || !HL.ix.canRead() ? HL.ix.byCat(kind, d, w, take, alive) : HL.ix.whole(kind, take, alive).then(null, function (e) {
+        if (e.code === 'watch' || e.code === 'gone' || e.code === 'http' || e.code === 'timeout') throw e;
+        return HL.ix.rest(3000).then(function () { return HL.ix.byCat(kind, d, w, take, alive); });
+      });
+      return go.then(function () {
+        m.force = 0; w.seen = null; w.t = Date.now(); w.done = {};
+        if (w !== m) { m.parts = w.parts; m.n = w.n; m.t = w.t; m.done = {}; HL.ix.save(m, true); } else HL.ix.save(m);
+      }, function (e) { m.force = 0; w.seen = null; if (w === m) HL.ix.save(m); throw e; });
+    });
+  },
+  canRead: function () { try { return !!(window.fetch && window.TextDecoder && window.ReadableStream && 'body' in Response.prototype); } catch (e) { return false; } },
+  /* the whole list in one answer, read and forgotten piece by piece (it can be tens of megabytes) */
+  whole: function (kind, take, alive) {
+    return new Promise(function (ok, no) {
+      var buf = '', opened = false, closed = false, any = 0, rd = null, over = false, timer = null, dec = new TextDecoder('utf-8');
+      var stop = function (e) { if (over) return; over = true; clearTimeout(timer); try { if (rd) rd.cancel()['catch'](function () { }); } catch (x) { } no(e); };
+      var guard = function (ms) { clearTimeout(timer); timer = setTimeout(function () { stop({ code: 'timeout' }); }, ms); };
+      var eat = function (last) {
+        if (!opened) { var t = buf.replace(/^[\s\ufeff]+/, ''); if (!t) return; if (t.charAt(0) !== '[') throw { code: 'parse' }; buf = t.slice(1); opened = true; }
+        if (last && /\]\s*$/.test(buf)) {
+          var all = null; try { all = JSON.parse('[' + buf); } catch (e) { }
+          if (all) { closed = true; buf = ''; any += all.length; if (all.length) take(all); return; }
+        }
+        for (var cut = buf.length, n = 0; n < 60; n++) {
+          cut = buf.lastIndexOf('}', cut - 1); if (cut < 0) break;
+          var g = /^\s*,\s*\{/.exec(buf.substr(cut + 1, 12)); if (!g) continue;
+          var part = null; try { part = JSON.parse('[' + buf.slice(0, cut + 1) + ']'); } catch (e) { continue; }
+          buf = buf.slice(cut + g[0].length); any += part.length; take(part); return;
+        }
+        if (buf.length > 6e6) throw { code: 'parse' };
+      };
+      guard(90000);
+      fetch(HL.relay(HL.api.q(HL.api.acc(), kind === 'vod' ? 'get_vod_streams' : 'get_series'))).then(function (r) {
+        if (over) { try { r.body.cancel(); } catch (e) { } return; }
+        if (!r.ok) return stop({ code: 'http', status: r.status });
+        if (!r.body || !r.body.getReader) return stop({ code: 'parse' });
+        rd = r.body.getReader();
+        (function next() {
+          if (over) return;
+          if (!alive()) return stop({ code: 'gone' });
+          if (HL.ix.watching()) return stop({ code: 'watch' });
+          guard(60000);
+          rd.read().then(function (x) {
+            if (over) return;
+            try {
+              buf += x.done ? dec.decode() : dec.decode(x.value, { stream: true });
+              if (x.done || buf.length > 120000) eat(x.done);
+            } catch (e) { return stop({ code: 'parse' }); }
+            if (x.done) { if (!closed || !any) return stop({ code: 'cut' }); over = true; clearTimeout(timer); return ok(); }
+            clearTimeout(timer); setTimeout(next, HL.ix.now() ? 0 : HL.ix.busy() ? 400 : 40);
+          }, function () { stop({ code: 'cut' }); });
+        })();
+      }, function () { stop({ code: 'net' }); });
+    });
+  },
+  /* servers or old TVs that cannot give it whole: one category, a rest, the next. The first refusal ends it */
+  byCat: function (kind, d, w, take, alive) {
+    var todo = d.cats.filter(function (c) { return !w.done[c.id]; }), bad = 0;
+    var one = function () {
+      if (!alive()) return Promise.reject({ code: 'gone' });
+      if (HL.ix.watching()) return Promise.reject({ code: 'watch' });
+      var c = todo.shift(); if (!c) return Promise.resolve();
+      if (!HL.ix.now() && HL.ix.busy()) { todo.unshift(c); return HL.ix.rest(1500).then(one); }
+      if (d.loaded[c.id]) { HL.ix.add(w, d.byCat[c.id] || []); w.done[c.id] = 1; return one(); }
+      var t = Date.now();
+      return HL.api.call(kind === 'vod' ? 'get_vod_streams' : 'get_series', { category_id: c.id }).then(function (raw) { bad = 0; take(raw); w.done[c.id] = 1; }, function (e) {
+        if (e && e.code === 'parse') { w.done[c.id] = 1; return; }
+        if ((e && e.code === 'http') || ++bad > 1) throw e; todo.push(c); return HL.ix.rest(8000);
+      }).then(function () { return HL.ix.rest(Math.max(300, (HL.ix.now() ? 1000 : 3000) - (Date.now() - t))); }).then(one);
+    };
+    return one();
+  },
+  /* how many names we have until now */
+  count: function (kinds) {
+    var n = 0; (kinds || ['vod', 'series']).forEach(function (k) { var m = HL.ix.m[HL.ix.key(k)]; if (m) n += m.n; });
+    return String(n).replace(/\B(?=(\d{3})+$)/g, ',');
   },
   done: function (kind) { var m = HL.ix.m[HL.ix.key(kind)]; return !!(m && m.t && !m.force); },
-  /* nothing found and the index is more than an hour old: maybe it was added today — collect again (once per search) */
+  /* nothing found and the index is some hours old: maybe it was added today — collect again (once per search) */
   renew: function (kinds) {
-    var any = false;
-    kinds.forEach(function (k) { var m = HL.ix.m[HL.ix.key(k)]; if (m && m.t && !m.force && Date.now() - m.t > 3600e3) { m.force = 1; any = true; } });
-    if (any) { HL.ix.fast = Date.now() + 60000; var go = function () { HL.ix.wait = 0; HL.ix.start(); }; if (HL.ix.run) HL.ix.run.then(go); else go(); }
+    var any = false; if (HL.ix.run || Date.now() < HL.ix.wait) return false;
+    kinds.forEach(function (k) { var m = HL.ix.m[HL.ix.key(k)]; if (m && m.t && !m.force && Date.now() - m.t > 6 * 3600e3) { m.force = 1; any = true; } });
+    if (any) { HL.ix.fast = Date.now() + 60000; HL.ix.start(); }
     return any;
   },
   /* search one kind; in steps, so an old TV does not freeze. Gives the items, the best first */
@@ -141,22 +251,40 @@ HL.ix = {
     return HL.db.load(kind).then(function (d) {
       if (!d.lazy) return HL.find.list(d.items, c, max);
       return HL.ix.load(kind).then(function (m) {
-        var r = [], i = 0, rows = m.rows, had = {};
+        var r = [], i = 0, parts = m.parts, had = {};
         d.items.forEach(function (it, j) { if (it._f === undefined) it._f = HL.fold(it.name); var s = HL.find.score(c, it._f); if (s && !had[it.id]) { had[it.id] = 1; r.push([s, j, it]); } });
         return new Promise(function (ok) {
           (function step() {
             if (live && !live()) return ok(null);
-            var e = Math.min(rows.length, i + 5000), s;
-            for (; i < e; i++) { s = HL.find.score(c, rows[i][7]); if (s && !had[rows[i][0]]) { had[rows[i][0]] = 1; r.push([s, 1e6 + i, rows[i]]); } }
-            if (i < rows.length) return setTimeout(step, 0);
+            for (var e = Math.min(parts.length, i + 5); i < e; i++) {
+              var f = parts[i].f.split('\n'), l = null;
+              for (var j = 0; j < f.length; j++) {
+                var s = HL.find.score(c, f[j]); if (!s) continue;
+                l = l || parts[i].d.split('\n'); var id = l[j].slice(0, l[j].indexOf('\t')).replace('"', '');
+                if (!had[id]) { had[id] = 1; r.push([s, 1e6 + i * 1000 + j, l[j]]); }
+              }
+            }
+            if (i < parts.length) return setTimeout(step, 0);
             ok(HL.find.top(r, max).map(function (x) { return x[2].k ? x[2] : HL.ix.item(kind, x[2]); }));
           })();
         });
       });
     });
   },
-  /* somebody is searching: hurry for the next minute */
-  hurry: function () { HL.ix.fast = Date.now() + 60000; if (!HL.ix.run) HL.ix.wait = 0; HL.ix.start(); },
-  /* quiet work while the TV stands on a screen */
-  quiet: function () { if (HL.api.acc() && HL.screen.top() && !/^(activate|addacc|player)$/.test(HL.screen.top().name) && !HL.ix.busy()) HL.ix.start(); }
+  /* somebody is searching */
+  hurry: function (kind) {
+    HL.ix.fast = Date.now() + 60000; if (kind) HL.ix.first = kind;
+    if (!HL.ix.run && Date.now() - HL.ix.lastBad > 30000) HL.ix.wait = 0;
+    HL.ix.start();
+  },
+  /* the very first time, while the TV stands still for a while; later only a search starts it */
+  quiet: function () {
+    if (!HL.api.acc() || !HL.db.lazyOn('vod') || HL.ix.run || Date.now() - HL.ix.t0 < 60000 || HL.ix.busy(30000)) return;
+    if (!HL.store.get('ixold', 0)) { HL.store.set('ixold', 1); HL.ix.old(); }
+    var s = HL.screen.top(); if (!s || /^(activate|addacc|player)$/.test(s.name)) return;
+    if (HL.store.get('ixt_' + HL.ix.key('vod'), 0) && HL.store.get('ixt_' + HL.ix.key('series'), 0)) return;
+    HL.ix.start(true);
+  },
+  /* 3.5.1 kept its index among the lists: take it away */
+  old: function () { HL.accounts.list().forEach(function (a) { ['vod', 'series'].forEach(function (k) { [0, 1].forEach(function (h) { HL.cache.req('readwrite', function (st) { return st['delete']('ix:' + a.id + ':' + k + ':' + h); }); }); }); }); }
 };

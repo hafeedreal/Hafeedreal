@@ -461,7 +461,7 @@ HL.screens.grid = {
   seek: function (q, catEl) {
     var me = this, kind = this.params.kind, c = HL.find.make(q), id = '?' + q, first = true, shown = -1, cur0 = HL.nav.cur;
     if (!c) { HL.toast('اكتب حرفين على الأقل'); return; }
-    if (this.d.lazy) HL.ix.hurry();
+    if (this.d.lazy) HL.ix.hurry(kind);
     this.curCat = null; this.found = []; this.showCat(id, catEl); HL.loading(this.grid, 'ندوّروا…');
     var on = function () { return me.curCat === id && document.body.contains(me.grid); };
     (function look() {
@@ -480,7 +480,7 @@ HL.screens.grid = {
           }
           shown = r.length;
         }
-        HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q + (end ? '' : ' — ندوّروا في كل الأقسام ' + HL.ix.pct([kind]) + '%');
+        HL.$('.ctitle', me.body).textContent = 'نتائج: ' + q + (end ? '' : ' — ندوّروا في كل الأقسام… ' + HL.ix.count([kind]));
         if (!r.length) { if (end) { if (!HL.nav.cur || !document.body.contains(HL.nav.cur)) HL.nav.focus(catEl); HL.toast(me.d.lazy && !HL.ix.done(kind) ? 'النت ضعيف — ما كملناش البحث، عاود بعد شوية' : 'ما لقيناش حاجة باسم «' + q + '»'); } else HL.$('.ccount', me.body).textContent = ''; }
         if (first !== 2) first = false;
         if (!end) setTimeout(look, 1200);
@@ -918,7 +918,7 @@ HL.screens.search = {
         var sig = all.map(function (r) { return r ? r.length + ':' + (r[0] ? r[0].id : '') : ''; }).join('|');
         if (sig !== shown || end) { me.show(all, kinds, sig !== shown || first); shown = sig; }
         var any = all.some(function (r) { return r && r.length; }), old = HL.$('.seekn', box); if (old) old.parentNode.removeChild(old);
-        if (!end) box.insertAdjacentHTML(any ? 'beforeend' : 'afterbegin', '<div class="empty small seekn">ندوّروا في كل الأفلام والمسلسلات… ' + HL.ix.pct() + '%</div>');
+        if (!end) box.insertAdjacentHTML(any ? 'beforeend' : 'afterbegin', '<div class="empty small seekn">ندوّروا في كل الأفلام والمسلسلات… ' + HL.ix.count() + '</div>');
         else if (!any && lazy && !(HL.ix.done('vod') && HL.ix.done('series'))) HL.errBox(box, 'النت ضعيف — ما كملناش البحث في كل الأقسام', function () { me.search(text); });
         else if (!any) box.innerHTML = '<div class="empty small">ما لقيناش حاجة بالاسم هذا</div>';
         if (first !== 2) first = false;
